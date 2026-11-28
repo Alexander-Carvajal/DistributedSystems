@@ -52,7 +52,7 @@ data:
           "type": "timeseries",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
           "gridPos": { "h": 8, "w": 6, "x": 18, "y": 0 },
-          "targets": [{ "refId": "A", "expr": "up{job=\"mariadb-galera\"}", "legendFormat": "{{instance}}" }],
+          "targets": [{ "refId": "A", "expr": "up{job=\"observability/mariadb-galera\"}", "legendFormat": "{{instance}}" }],
           "fieldConfig": { "defaults": { "unit": "short", "min": 0, "max": 1 }, "overrides": [] },
           "options": { "legend": { "displayMode": "table", "placement": "bottom" }, "tooltip": { "mode": "multi" } }
         },
@@ -68,3 +68,4 @@ data:
         }
       ]
     }
+
