@@ -6,5 +6,5 @@ resources:
   - otel-network-policy.yaml
 images:
   - name: store-web-site1
-    newName: store-web-site1
-    newTag: phase6.1
+    newName: ghcr.io/alexander-carvajal/distributedsystems/store-web
+    newTag: sha-5ec67fd22f1e47a0d620237c7546704fff708a49

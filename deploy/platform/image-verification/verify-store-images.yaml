@@ -12,8 +12,8 @@ metadata:
       by this repository's GitHub Actions release workflow.
 spec:
   validationActions:
-    - Audit
-  failurePolicy: Ignore
+    - Deny
+  failurePolicy: Fail
   webhookConfiguration:
     timeoutSeconds: 30
   matchConstraints:
