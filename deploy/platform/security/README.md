@@ -6,11 +6,9 @@ Flux applies Pod Security Admission in `restricted` mode to `store-application` 
 
 Flux installs Kyverno in its dedicated `kyverno` namespace and applies an `ImageValidatingPolicy` for the API and web images published under `ghcr.io/alexander-carvajal/distributedsystems`. The policy trusts only the `release.yml` GitHub Actions workflow on `main`, with the GitHub Actions OIDC issuer and Sigstore transparency log. Matching image tags are converted to digests.
 
-The policy is enforced: `validationActions: Deny` and `failurePolicy: Fail`. It denies matching API/web Pods when Kyverno cannot verify their Cosign signature or resolve the registry. Flux makes the API and web Kustomizations depend on `store-image-verification`, so the verifier is Ready before those workloads reconcile.
+The policy starts in `Audit` mode, so failed or missing signatures are reported without blocking Pods. The local development cluster currently uses locally built image names, which are outside this policy's GHCR image scope. Before enforcing signatures, publish and verify signed API and web images, deploy those GHCR images, and confirm the packages are publicly readable or configure registry credentials for Kyverno. Then change `validationActions` to `Deny` and `failurePolicy` to `Fail`, and reconcile the `store-image-verification` Flux Kustomization.
 
-The Release images workflow for main commit `5ec67fd22f1e47a0d620237c7546704fff708a49` completed successfully and published/signed both images. The development overlays deploy those immutable commit tags; Kyverno resolves them to digests during admission. A no-scheduler audit Pod confirmed that Kyverno processed both images and rewrote each tag to its digest without pulling or running them.
-
-When advancing the images, update the API and web tags only after the Release images workflow succeeds and verify the signatures. From PowerShell, replace `<commit-sha>` with that release commit:
+To verify a release from PowerShell, replace `<commit-sha>` with the commit used by the successful `Release images` workflow:
 
 ```powershell
 $identity = 'https://github.com/Alexander-Carvajal/DistributedSystems/.github/workflows/release.yml@refs/heads/main'
@@ -29,7 +27,7 @@ The local CA and `store.localhost` certificate are issued by cert-manager. After
 .\scripts\setup-phase7-auth.ps1 -Username student
 ```
 
-The script prompts for the password, hashes it with bcrypt using the local `httpd` container, and stores only the hash in Kubernetes. Open `https://store.localhost`. To trust the certificate in Windows, export only the CA certificate from the `store-local-root-ca` Secret in `cert-manager` and import that `.crt` into the current user's trusted root store. Do not export or distribute the CA private key.
+The script prompts for the password, hashes it with bcrypt using the local `httpd` container, and stores only the hash in Kubernetes. Run it once the `store-web` namespace exists. Open `https://store.localhost`. To trust the certificate in Windows, export only the CA certificate from the `store-local-root-ca` Secret in `cert-manager` and import that `.crt` into the current user's trusted root store. Do not export or distribute the CA private key.
 
 ## Secret encryption with SOPS and age
 
@@ -47,4 +45,5 @@ After recreating the cluster, install Flux and its `flux-system` namespace, then
 
 The tracked SOPS files are under `deploy/overlays/dev/data/secrets/`, `deploy/overlays/dev/app-secrets/`, and `deploy/overlays/dev/catalog-init/`. To rotate a Kubernetes Secret, update it through the appropriate setup script, then use `scripts/encrypt-k8s-secret.ps1` to replace its tracked encrypted manifest. The script verifies decryption locally before writing ciphertext. CI skips Kubernetes Secret objects because their tracked `data` values and SOPS metadata are ciphertext; Flux decrypts them before API schema validation and apply.
 
-Still outstanding in Phase 7: Wazuh and K3s audit-log forwarding. A kube-bench baseline report is available under `docs/security/`. Wazuh remains deferred until the laptop has sufficient free memory for the manager, indexer, dashboard, LGTM, and data services.
+Still outstanding in Phase 7: Wazuh and K3s audit-log forwarding. Cosign admission verification is prepared in Audit mode; enforcement remains pending until signed GHCR images are deployed and registry access is confirmed. A kube-bench baseline report is available under `docs/security/`. The Wazuh local Kubernetes profile calls for at least 4.5 GiB of free cluster memory, so check current cluster usage before enabling it alongside LGTM and the data services. Basic Auth also remains a one-time local setup because its password must be chosen privately by the operator.
+
