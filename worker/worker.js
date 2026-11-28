@@ -9,6 +9,14 @@ const required = (name) => {
   return value;
 };
 
+const positiveIntegerSetting = (name) => {
+  const value = Number(required(name));
+  if (!Number.isSafeInteger(value) || value < 1) {
+    throw new Error(`${name} must be a positive integer`);
+  }
+  return value;
+};
+
 const database = process.env.MONGO_DB || "store";
 const hosts = required("MONGO_HOSTS");
 const authDatabase = encodeURIComponent(process.env.MONGO_AUTH_DB || database);
@@ -39,7 +47,8 @@ const amqpHost = process.env.AMQP_HOST || "store-queue.store-queue.svc.cluster.l
 const amqpUser = encodeURIComponent(required("AMQP_USER"));
 const amqpPassword = encodeURIComponent(required("AMQP_PASSWORD"));
 const amqpUrl = `amqp://${amqpUser}:${amqpPassword}@${amqpHost}:${process.env.AMQP_PORT || 5672}`;
-const cacheKey = "catalog:cheapest:v1";
+const cacheKey = required("CATALOG_CACHE_KEY");
+const cacheTtlSeconds = positiveIntegerSetting("CATALOG_CACHE_TTL_SECONDS");
 const eventsExchange = "store.events";
 const deadExchange = "store.dead";
 let brokerConnection;
@@ -110,7 +119,7 @@ const handleEvent = async (routingKey, event) => {
     const [products] = await pool.execute(
       "SELECT id, sku, name, description, price FROM products ORDER BY price ASC, id ASC LIMIT 10",
     );
-    await redis.set(cacheKey, JSON.stringify(products), "EX", 60);
+    await redis.set(cacheKey, JSON.stringify(products), "EX", cacheTtlSeconds);
     await redis.del(`${cacheKey}:refresh-lock`);
     return;
   }
@@ -184,3 +193,4 @@ start().catch((error) => {
   console.error("Worker startup failed:", error);
   process.exitCode = 1;
 });
+
