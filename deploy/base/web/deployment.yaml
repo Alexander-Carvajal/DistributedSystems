@@ -29,7 +29,7 @@ spec:
       containers:
         - name: web
           image: store-web-site1:phase2
-          imagePullPolicy: Never
+          imagePullPolicy: IfNotPresent
           ports:
             - name: http
               containerPort: 8080
