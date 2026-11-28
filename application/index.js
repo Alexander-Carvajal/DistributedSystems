@@ -14,6 +14,20 @@ const required = (name) => {
   return value;
 };
 
+const positiveIntegerSetting = (name) => {
+  const value = Number(required(name));
+  if (!Number.isSafeInteger(value) || value < 1) {
+    throw new Error(`${name} must be a positive integer`);
+  }
+  return value;
+};
+
+const catalogCacheKey = required("CATALOG_CACHE_KEY");
+const catalogCacheTtlSeconds = positiveIntegerSetting("CATALOG_CACHE_TTL_SECONDS");
+const catalogCacheRefreshLockTtlSeconds = positiveIntegerSetting(
+  "CATALOG_CACHE_REFRESH_LOCK_TTL_SECONDS",
+);
+
 const pool = mysql.createPool({
   host: required("DB_HOST"),
   port: Number(process.env.DB_PORT || 3306),
@@ -85,7 +99,6 @@ const sendJson = (response, statusCode, payload, trace = []) => {
 const start = async () => {
   await mongo.connect();
   const reviews = mongo.db(required("MONGO_DB")).collection("product_reviews");
-  const productsCacheKey = "store:products:cheapest";
   const port = Number(process.env.PORT || 8080);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error("PORT must be an integer between 1 and 65535");
@@ -155,7 +168,7 @@ const start = async () => {
         let cached;
         let cacheAvailable = true;
         try {
-          cached = await redis.get(productsCacheKey);
+          cached = await redis.get(catalogCacheKey);
         } catch (error) {
           cacheAvailable = false;
           trace[trace.length - 1] = "redis unavailable (cache bypass)";
@@ -170,15 +183,21 @@ const start = async () => {
         if (cacheAvailable) {
           cacheRequests.add(1, { result: "miss" });
           trace[trace.length - 1] = "redis (cache miss)";
-          const refreshLockKey = `${productsCacheKey}:refresh-lock`;
+          const refreshLockKey = `${catalogCacheKey}:refresh-lock`;
           try {
-            const refreshStarted = await redis.set(refreshLockKey, "1", "EX", 5, "NX");
+            const refreshStarted = await redis.set(
+              refreshLockKey,
+              "1",
+              "EX",
+              catalogCacheRefreshLockTtlSeconds,
+              "NX",
+            );
             if (refreshStarted === "OK") {
               await publishEvent("catalog.refresh", { schemaVersion: 1, eventId: randomUUID() });
             }
             for (let attempt = 0; attempt < 30; attempt += 1) {
               await new Promise((resolve) => setTimeout(resolve, 100));
-              cached = await redis.get(productsCacheKey);
+              cached = await redis.get(catalogCacheKey);
               if (cached) {
                 trace[trace.length - 1] = "redis (cache refreshed by worker)";
                 sendJson(response, 200, JSON.parse(cached), trace);
@@ -199,7 +218,7 @@ const start = async () => {
         );
         if (cacheAvailable) {
           try {
-            await redis.set(productsCacheKey, JSON.stringify(products), "EX", 60);
+            await redis.set(catalogCacheKey, JSON.stringify(products), "EX", catalogCacheTtlSeconds);
             trace.push("redis (cache write, TTL 60s)");
           } catch (error) {
             trace.push("redis unavailable (cache write skipped)");
@@ -333,3 +352,4 @@ start().catch((error) => {
   console.error("Application startup failed:", error);
   process.exitCode = 1;
 });
+
