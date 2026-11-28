@@ -8,6 +8,7 @@ spec:
   dependsOn:
     - name: store-security
     - name: store-observability
+    - name: store-image-verification
   path: ./deploy/overlays/dev/web
   prune: true
   wait: true
