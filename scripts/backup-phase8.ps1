@@ -1,8 +1,9 @@
 param(
     [string]$Kubeconfig = ".tools/kubeconfig",
     [string]$BackupRoot = "backups/phase-8",
-    [double]$MinimumFreeMemoryGiB = 1.5,
-    [double]$MinimumFreeDiskGiB = 10
+    [double]$MinimumFreeMemoryGiB = 2.5,
+    [double]$MinimumFreeDiskGiB = 10,
+    [switch]$SkipMongo
 )
 
 $ErrorActionPreference = 'Stop'
@@ -58,14 +59,16 @@ $freeMemory = Get-FreePhysicalMemoryGiB
 if ($freeMemory -lt $MinimumFreeMemoryGiB) {
     throw "RAM física libre: $freeMemory GiB; se requieren al menos $MinimumFreeMemoryGiB GiB. No se creó ningún recurso."
 }
-$systemDriveName = $env:SystemDrive.TrimEnd(':')
-$freeDiskGiB = [math]::Round((Get-PSDrive -Name $systemDriveName).Free / 1GB, 2)
+$systemDrive = [System.IO.DriveInfo]::new($env:SystemDrive + '\')
+$freeDiskGiB = [math]::Round($systemDrive.AvailableFreeSpace / 1GB, 2)
 if ($freeDiskGiB -lt $MinimumFreeDiskGiB) {
     throw "Espacio libre en $env:SystemDrive`: $freeDiskGiB GiB; se requieren al menos $MinimumFreeDiskGiB GiB. No se creó ningún recurso."
 }
 
 $ageCommand = Get-Command age -ErrorAction SilentlyContinue
 if (-not $ageCommand) { throw 'No se encontró age.exe; no se guardarán respaldos con datos en claro.' }
+$tarCommand = Get-Command tar -ErrorAction SilentlyContinue
+if (-not $tarCommand) { throw 'No se encontró tar.exe; se cancela antes de crear recursos de respaldo.' }
 $sopsConfig = Join-Path (Get-Location) '.sops.yaml'
 if (-not (Test-Path -LiteralPath $sopsConfig)) { throw 'No se encontró .sops.yaml para obtener el destinatario age del repositorio.' }
 $recipientMatch = Select-String -LiteralPath $sopsConfig -Pattern '^\s+age:\s*(age1[0-9a-z]+)\s*$' | Select-Object -First 1
@@ -178,14 +181,24 @@ spec:
     Invoke-Kubectl -Arguments @('wait', "pod/$mariaReaderName", '-n', 'store-data', '--for=condition=Ready', '--timeout=5m') | Out-Null
     $mariaStage = Join-Path $stageDirectory 'mariadb'
     New-Item -ItemType Directory -Path $mariaStage -Force | Out-Null
-    Invoke-Kubectl -Arguments @('cp', '-n', 'store-data', "${mariaReaderName}:/backup/.", $mariaStage) | Out-Null
-    if (-not (Get-ChildItem -LiteralPath $mariaStage -File -Recurse)) { throw 'El respaldo MariaDB no contiene archivos.' }
+    # MariaDB backup filenames may contain ':' from Linux timestamps, which is
+    # not valid in Windows filenames. Package the PVC contents under a stable
+    # name inside the pod before copying it to the Windows host.
+    Invoke-Kubectl -Arguments @('exec', '-n', 'store-data', $mariaReaderName, '--', 'tar', '-czf', '/tmp/mariadb-backup.tar.gz', '-C', '/backup', '.') | Out-Null
+    $mariaTar = Join-Path $runDirectory 'mariadb-backup.tar.gz'
+    $mariaTarRelative = [System.IO.Path]::GetRelativePath((Get-Location).Path, $mariaTar)
+    Invoke-Kubectl -Arguments @('cp', '-n', 'store-data', "${mariaReaderName}:/tmp/mariadb-backup.tar.gz", $mariaTarRelative) | Out-Null
+    tar -xzf $mariaTar -C $mariaStage
+    if ($LASTEXITCODE -ne 0 -or -not (Get-ChildItem -LiteralPath $mariaStage -File -Recurse)) { throw 'No se pudo extraer o validar el respaldo MariaDB copiado.' }
+    Remove-Item -LiteralPath $mariaTar -Force
     Invoke-Kubectl -Arguments @('delete', 'pod', $mariaReaderName, '-n', 'store-data', '--wait=true') | Out-Null
     $createdResources.Remove("pod/$mariaReaderName -n store-data") | Out-Null
     $mariaArchive = Join-Path $runDirectory 'mariadb-backup.zip'
     Compress-Archive -Path (Join-Path $mariaStage '*') -DestinationPath $mariaArchive -CompressionLevel Optimal
     $mariaEncrypted = Protect-BackupFile -Path $mariaArchive
 
+    $mongoEncrypted = $null
+    if (-not $SkipMongo) {
     $mongoPvc = @"
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -263,27 +276,36 @@ spec:
         throw 'mongodump no terminó correctamente; conserva los recursos para investigar el error.'
     }
     $mongoArchive = Join-Path $runDirectory 'mongodb.archive.gz'
-    Invoke-Kubectl -Arguments @('cp', '-n', 'store-data', "${mongoRunnerName}:/backup/mongodb.archive.gz", $mongoArchive) | Out-Null
+    $mongoArchiveRelative = [System.IO.Path]::GetRelativePath((Get-Location).Path, $mongoArchive)
+    Invoke-Kubectl -Arguments @('cp', '-n', 'store-data', "${mongoRunnerName}:/backup/mongodb.archive.gz", $mongoArchiveRelative) | Out-Null
     Invoke-Kubectl -Arguments @('delete', 'pod', $mongoRunnerName, '-n', 'store-data', '--wait=true') | Out-Null
     $createdResources.Remove("pod/$mongoRunnerName -n store-data") | Out-Null
     $mongoEncrypted = Protect-BackupFile -Path $mongoArchive
     Invoke-Kubectl -Arguments @('delete', 'pvc', $mongoVolumeName, '-n', 'store-data', '--wait=true') | Out-Null
     $createdResources.Remove("pvc/$mongoVolumeName -n store-data") | Out-Null
+    }
 
-    $rabbitTemporaryPath = "/tmp/$backupName-definitions.json"
-    Invoke-Kubectl -Arguments @('exec', '-n', 'store-queue', $queuePodName, '--', 'rabbitmqctl', 'export_definitions', $rabbitTemporaryPath) | Out-Null
+    # /tmp is read-only in this hardened broker pod; use its writable data volume.
+    $rabbitTemporaryPath = "/var/lib/rabbitmq/$backupName-definitions.json"
     $rabbitArchive = Join-Path $runDirectory 'rabbitmq-definitions.json'
-    Invoke-Kubectl -Arguments @('cp', '-n', 'store-queue', "${queuePodName}:$rabbitTemporaryPath", $rabbitArchive) | Out-Null
-    Invoke-Kubectl -Arguments @('exec', '-n', 'store-queue', $queuePodName, '--', 'rm', '-f', $rabbitTemporaryPath) | Out-Null
+    try {
+        Invoke-Kubectl -Arguments @('exec', '-n', 'store-queue', $queuePodName, '--', 'rabbitmqctl', 'export_definitions', $rabbitTemporaryPath) | Out-Null
+        Invoke-Kubectl -Arguments @('cp', '-n', 'store-queue', "${queuePodName}:$rabbitTemporaryPath", $rabbitArchive) | Out-Null
+    }
+    finally {
+        & kubectl --kubeconfig $ResolvedKubeconfig exec -n store-queue $queuePodName -- rm -f $rabbitTemporaryPath 2>$null | Out-Null
+    }
     $rabbitEncrypted = Protect-BackupFile -Path $rabbitArchive
 
-    $files = @($mariaEncrypted, $mongoEncrypted, $rabbitEncrypted)
+    $files = @($mariaEncrypted, $rabbitEncrypted)
+    if ($mongoEncrypted) { $files += $mongoEncrypted }
     $manifest = [ordered]@{
         createdAtUtc = [DateTime]::UtcNow.ToString('o')
         clusterContext = (& kubectl --kubeconfig $ResolvedKubeconfig config current-context).Trim()
         mariadbBackup = $backupName
         mariadbBackupPvc = $dataVolumeName
-        mongodbBackupPvc = $mongoVolumeName
+        mongodbBackupPvc = if ($mongoEncrypted) { $mongoVolumeName } else { $null }
+        skippedComponents = if ($SkipMongo) { @('mongodb') } else { @() }
         artifacts = @($files | ForEach-Object {
             $file = Get-Item -LiteralPath $_
             [ordered]@{ name = $file.Name; bytes = $file.Length; sha256 = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash }
@@ -295,6 +317,7 @@ spec:
     Remove-Item -LiteralPath $stageDirectory -Recurse -Force
     Write-Output "Respaldo cifrado listo: $runDirectory"
     Write-Output "MariaDB Backup CR/PVC retenidos para el ensayo de restauración: store-data/$backupName y store-data/$dataVolumeName"
+    if ($SkipMongo) { Write-Warning 'MongoDB se omitió por solicitud; el manifiesto registra el componente pendiente.' }
     Write-Output 'Los artefactos RabbitMQ contienen definiciones, no mensajes. Los respaldos cifrados siguen solo en este disco.'
 }
 catch {
@@ -304,3 +327,4 @@ catch {
     }
     throw
 }
+
