@@ -90,7 +90,7 @@ data:
     {
       "uid": "store-cluster-health",
       "title": "Store Cluster Health",
-      "description": "Node capacity and Kubernetes pod state from OpenTelemetry host and cluster metrics.",
+      "description": "K3s node CPU and memory, Kubernetes pod counts, and service request rates.",
       "tags": ["store-platform", "kubernetes", "opentelemetry"],
       "timezone": "browser",
       "schemaVersion": 41,
@@ -100,31 +100,31 @@ data:
       "panels": [
         {
           "id": 1,
-          "title": "Host CPU utilization by state",
+          "title": "K3s node CPU utilization by state",
           "type": "timeseries",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
           "gridPos": { "h": 9, "w": 12, "x": 0, "y": 0 },
-          "targets": [{ "refId": "A", "expr": "avg by (host_name,state) (system_cpu_utilization)", "legendFormat": "{{host_name}} {{state}}" }],
+          "targets": [{ "refId": "A", "expr": "sum by (k8s_node_name,state) (rate(system_cpu_time_seconds_total[5m])) / on (k8s_node_name) group_left sum by (k8s_node_name) (rate(system_cpu_time_seconds_total[5m]))", "legendFormat": "{{k8s_node_name}} {{state}}" }],
           "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 }, "overrides": [] },
           "options": { "legend": { "displayMode": "table", "placement": "bottom" }, "tooltip": { "mode": "multi" } }
         },
         {
           "id": 2,
-          "title": "Host memory utilization",
+          "title": "K3s node memory utilization",
           "type": "timeseries",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
           "gridPos": { "h": 9, "w": 12, "x": 12, "y": 0 },
-          "targets": [{ "refId": "A", "expr": "100 * sum by (host_name) (system_memory_usage{state=\"used\"}) / clamp_min(sum by (host_name) (system_memory_limit), 1)", "legendFormat": "{{host_name}}" }],
+          "targets": [{ "refId": "A", "expr": "100 * sum by (k8s_node_name) (system_memory_usage_bytes{state=\"used\"}) / clamp_min(sum by (k8s_node_name) (system_memory_usage_bytes), 1)", "legendFormat": "{{k8s_node_name}}" }],
           "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "max": 100, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 80 }, { "color": "red", "value": 90 }] } }, "overrides": [] },
           "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "single" } }
         },
         {
           "id": 3,
-          "title": "Pods by namespace and phase",
+          "title": "Pods reporting phase by namespace",
           "type": "timeseries",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
           "gridPos": { "h": 9, "w": 12, "x": 0, "y": 9 },
-          "targets": [{ "refId": "A", "expr": "sum by (k8s_namespace_name,k8s_pod_phase) (k8s_pod_phase)", "legendFormat": "{{k8s_namespace_name}} {{k8s_pod_phase}}" }],
+          "targets": [{ "refId": "A", "expr": "count by (k8s_namespace_name) (group by (k8s_namespace_name,k8s_pod_name) (k8s_pod_phase))", "legendFormat": "{{k8s_namespace_name}}" }],
           "fieldConfig": { "defaults": { "unit": "short", "min": 0 }, "overrides": [] },
           "options": { "legend": { "displayMode": "table", "placement": "bottom" }, "tooltip": { "mode": "multi" } }
         },
@@ -158,7 +158,7 @@ data:
           "type": "timeseries",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
           "gridPos": { "h": 9, "w": 12, "x": 0, "y": 0 },
-          "targets": [{ "refId": "A", "expr": "max by (queue) (rabbitmq_detailed_queue_messages_ready)", "legendFormat": "{{queue}}" }],
+          "targets": [{ "refId": "A", "expr": "max by (queue) (rabbitmq_detailed_queue_messages_ready) or on (queue) (max by (queue) (rabbitmq_detailed_queue_info) * 0)", "legendFormat": "{{queue}}" }],
           "fieldConfig": { "defaults": { "unit": "short", "min": 0 }, "overrides": [] },
           "options": { "legend": { "displayMode": "table", "placement": "bottom" }, "tooltip": { "mode": "multi" } }
         },
@@ -168,7 +168,7 @@ data:
           "type": "timeseries",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
           "gridPos": { "h": 9, "w": 12, "x": 12, "y": 0 },
-          "targets": [{ "refId": "A", "expr": "max by (queue) (rabbitmq_detailed_queue_messages_unacked)", "legendFormat": "{{queue}}" }],
+          "targets": [{ "refId": "A", "expr": "max by (queue) (rabbitmq_detailed_queue_messages_unacked) or on (queue) (max by (queue) (rabbitmq_detailed_queue_info) * 0)", "legendFormat": "{{queue}}" }],
           "fieldConfig": { "defaults": { "unit": "short", "min": 0 }, "overrides": [] },
           "options": { "legend": { "displayMode": "table", "placement": "bottom" }, "tooltip": { "mode": "multi" } }
         },
@@ -178,7 +178,7 @@ data:
           "type": "stat",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
           "gridPos": { "h": 8, "w": 12, "x": 0, "y": 9 },
-          "targets": [{ "refId": "A", "expr": "sum(rabbitmq_detailed_queue_messages_ready{queue=~\"reviews.dlq|catalog.dlq\"})", "legendFormat": "DLQ messages" }],
+          "targets": [{ "refId": "A", "expr": "sum(rabbitmq_detailed_queue_messages_ready{queue=~\"reviews.dlq|catalog.dlq\"}) or vector(0)", "legendFormat": "DLQ messages" }],
           "fieldConfig": { "defaults": { "unit": "short", "min": 0, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 1 }] } }, "overrides": [] },
           "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "orientation": "auto", "textMode": "auto", "colorMode": "value", "graphMode": "area", "justifyMode": "auto" }
         },
@@ -194,3 +194,4 @@ data:
         }
       ]
     }
+
