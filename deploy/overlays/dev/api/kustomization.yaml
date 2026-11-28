@@ -6,5 +6,5 @@ patches:
   - path: deployment-otel-patch.yaml
 images:
   - name: store-api
-    newName: store-api
-    newTag: phase3
+    newName: ghcr.io/alexander-carvajal/distributedsystems/store-api
+    newTag: sha-5ec67fd22f1e47a0d620237c7546704fff708a49
