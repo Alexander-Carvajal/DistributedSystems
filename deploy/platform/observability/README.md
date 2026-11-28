@@ -26,4 +26,7 @@ La instrumentación del navegador captura la carga inicial y las llamadas `fetch
 
 El tablero RED muestra la tasa de aciertos y fallos de Redis mediante el contador `store_catalog_cache_requests_total`. El tablero de colas obtiene profundidad y mensajes sin confirmar del endpoint Prometheus de RabbitMQ; sus alertas de backlog y DLQ se provisionan con la fase 3. El tablero de MariaDB Galera muestra tamaño del clúster, preparación y sincronización por nodo, disponibilidad del scrape y cola de recepción. El operador crea el exporter; el Collector lo sondea por cada pod.
 
+Consulta [el runbook operativo](../../../docs/observability-operations.md) para revisar la reconciliación, la salud del backend, los scrapes y la respuesta a alertas. El panel de aciertos de caché solo tendrá datos después de que el endpoint de catálogo reciba solicitudes; no muestra `0%` cuando aún no existe ninguna muestra.
+
 El chart upstream todo en uno y esta configuración están pensados para laboratorio. El límite de memoria de Grafana/LGTM es 2 GiB y su PVC local es de 10 GiB. Para despliegues compartidos hay que separar los backends, usar Mimir y almacenamiento de objetos, y completar autenticación, TLS, retención, alertas y respaldos.
+
