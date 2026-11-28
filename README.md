@@ -240,7 +240,7 @@ Espera a que termine cada comando, en especial el apagado de Galera. No borres l
 - **Chaos Monkey:** se probó únicamente el grupo `web`. Los mapeos actuales `redis` y `mongodb` del script de Chaos Monkey apuntan a nombres antiguos y no corresponden a los servicios definidos en Compose; no usar esos grupos como evidencia hasta corregir el mapeo.
 - **Fallos no ejecutados:** balanceadores master y backup, API, MongoDB, Redis, dos fallas en una capa, caída completa del host, pérdida de red, presión de CPU/memoria/disco, latencia de dependencias y recuperación tras fallar toda la pila.
 - **Duración de carga:** faltan stress, spike, soak y cargas de 10–30 minutos. Las cifras medidas no predicen la capacidad de producción.
-- **Datos y alertas:** el [plan de respaldo/restauración de K3s](docs/phase-8-backup-restore.md) ya está documentado, pero falta implementarlo y probar una restauración aislada. También falta monitorización de MariaDB, corregir Nagios, alertas de servicio y métricas centralizadas.
+- **Datos y alertas:** el [plan de respaldo/restauración de K3s](docs/phase-8-backup-restore.md) está documentado; falta ejecutar los respaldos y validar la restauración. También falta monitorización de MariaDB, corregir Nagios, alertas de servicio y métricas centralizadas.
 - **Trazas:** la cabecera de traza es útil para la demostración, pero no sustituye trazas distribuidas con OpenTelemetry.
 
 `resilience-lab/TEST-PLAN.md` describe los escenarios pendientes con más detalle. El documento de resultados enlazado arriba conserva el registro detallado de esa ejecución.
