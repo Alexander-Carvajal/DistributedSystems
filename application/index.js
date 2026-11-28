@@ -219,7 +219,7 @@ const start = async () => {
         if (cacheAvailable) {
           try {
             await redis.set(catalogCacheKey, JSON.stringify(products), "EX", catalogCacheTtlSeconds);
-            trace.push("redis (cache write, TTL 60s)");
+            trace.push(`redis (cache write, TTL ${catalogCacheTtlSeconds}s)`);
           } catch (error) {
             trace.push("redis unavailable (cache write skipped)");
             console.error("Cache write failed; returning database result:", error.message);
