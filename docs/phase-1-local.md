@@ -8,6 +8,7 @@ El plan original propone tres nodos K3s en máquinas virtuales con Terraform. Es
 - El clúster `distributed-lab` se creó desde `infra/k3d/lab.yaml` con un servidor K3s v1.35.10+k3s1 y ningún agente.
 - La API de Kubernetes está enlazada solo a `127.0.0.1:6445`. El balanceador expone el puerto HTTP `127.0.0.1:8081` para futuros Ingress.
 - El kubeconfig local está en `.tools/kubeconfig`; no se modificó el kubeconfig global del usuario.
+- El API server registra auditoría de metadatos en `/var/lib/rancher/k3s/server/logs/audit.log`; no se guardan cuerpos de solicitudes/respuestas. La política omite eventos y las etapas `RequestReceived`; los archivos rotan a 100 MiB, hasta 10 respaldos y 30 días.
 - El nodo, CoreDNS, almacenamiento local, metrics-server y Traefik se comprobaron como listos el 23 de noviembre de 2026.
 - Con solo los componentes base, el nodo consumía aproximadamente 710 MiB de RAM. Docker Desktop tiene asignados unos 8 GB; este valor crecerá al desplegar la aplicación.
 - Terraform v1.17.1 está instalado en `.tools/terraform/terraform.exe`. El entorno `infra/terraform/envs/dev` usa estado local ignorado por Git y administra cinco namespaces. `terraform validate` pasó y un segundo `plan` no mostró cambios.
@@ -23,6 +24,8 @@ $env:KUBECONFIG = (Resolve-Path .tools/kubeconfig).Path
 kubectl get nodes
 kubectl get pods -A
 ```
+
+La política se aplica automáticamente al crear el clúster desde `infra/k3d/lab.yaml`. Para aplicarla al clúster existente, ejecuta `./scripts/enable-k3s-audit.ps1`. El script instala los archivos, protege sus permisos, reinicia el único nodo y espera a que la API, el nodo y el log de auditoría estén listos. El nodo k3d mantiene `/var/lib/rancher/k3s` en un volumen Docker; el reinicio causa una breve interrupción del clúster, pero no elimina sus datos.
 
 Para detener el clúster sin borrar su configuración ni sus datos:
 
@@ -66,3 +69,4 @@ Si se trabaja desde otra copia del repositorio, descargar `k3d-windows-amd64.exe
 - La instalación local usa el CLI oficial de Flux y lectura pública de Git; no usa `flux_bootstrap_git`, porque este requeriría credenciales de escritura con estado de Terraform guardado en la laptop.
 - El estado remoto con bloqueo y el entorno `prod` del plan original requieren un destino externo. Se posponen mientras el proyecto sea exclusivamente un laboratorio local.
 - La red, los nodos y el almacenamiento `local-path` los administra k3d/K3s mediante `infra/k3d/lab.yaml`; Terraform administra los namespaces. No se trasladó el ciclo de vida de k3d a un proveedor comunitario de Terraform.
+

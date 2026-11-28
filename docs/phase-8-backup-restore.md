@@ -2,7 +2,28 @@
 
 ## Estado
 
-El flujo ejecutable está preparado, pero **todavía no se ha creado ni restaurado un respaldo del clúster K3s**. El 28 de noviembre de 2026 había 1.35 GiB de RAM física libre; el respaldo exige al menos 1.5 GiB y el ensayo de restauración 2.5 GiB. Los scripts abortan antes de crear recursos si falta el margen. La restauración no se considera terminada hasta verificarla con datos restaurados.
+El PR #30 está fusionado en GitHub (merge commit `5ec67fd22f1e47a0d620237c7546704fff708a49`). El 28 de noviembre de 2026 se creó un respaldo lógico de MariaDB y se exportaron las definiciones de RabbitMQ. Los artefactos locales están cifrados con age. MongoDB y la restauración aislada de MariaDB siguen pendientes por el margen de memoria disponible; no se declaran como completados.
+
+### Evidencia del ejercicio — 2026-11-28
+
+- Clúster `k3d-distributed-lab`: nodo `Ready`; los Pods de MariaDB, MongoDB, RabbitMQ y Flux estaban operativos durante el ejercicio.
+- Memoria física libre medida antes de continuar: **1.90 GiB**. Espacio libre en `C:`: **57.57 GiB**.
+- MariaDB: `Backup/phase8-20261128t184609z` terminó con `Complete=True`, `JobComplete`. El PVC `phase8-20261128t184609z-mariadb-data` se conserva para el ensayo aislado. El archivo cifrado `mariadb-backup.zip.age` mide 545,365 bytes y su SHA-256 es `F29467A35FD9165D65BBC4AE6C4359FBD1751F0903646AB21313D0BF259D92E0`.
+- RabbitMQ: se exportaron las definiciones a JSON y se cifraron en `rabbitmq-definitions.json.age` (3,785 bytes; SHA-256 `A2864EE9F2A7BF046058BFD907B7A69ADD97BC7ED1A8EC7EF25EF349A5DD1FDB`). Este archivo **no contiene mensajes**. La exportación se guardó temporalmente en el volumen escribible del Pod porque `/tmp` está montado como solo lectura; el archivo temporal se retiró después de copiarlo.
+- MongoDB: **no ejecutado**. El dumper tiene un límite de 512 MiB y, con 1.90 GiB libres, podría dejar menos de 1.5 GiB para Windows y Docker Desktop. Se conserva ese margen y se pospone el proceso.
+- Restauración aislada de MariaDB: **no ejecutada**. El script exige 2.5 GiB de memoria física libre y solo había 1.90 GiB. No se creó ninguna instancia de restauración.
+- Los artefactos solo existen en el disco local; aún no hay destino externo configurado. El hash confirma el archivo cifrado local, pero no sustituye una copia fuera de la laptop ni una restauración verificada.
+
+La carpeta de evidencia se encuentra bajo `backups/phase-8/phase8-20261128t184609z/` y está excluida de Git. El manifiesto de esa carpeta registra ambos artefactos, tamaños, hashes y componentes pendientes.
+
+### Operación y límites actuales
+
+- El destino de respaldo disponible por ahora es únicamente el disco local de la laptop. La pérdida del equipo también perdería los artefactos y, si no existe copia independiente, la clave privada age necesaria para descifrarlos.
+- La memoria física disponible más recientemente en el registro de esta sesión fue 1.74 GiB. No se ejecutan MongoDB ni la restauración aislada por debajo de sus umbrales (2.5 GiB para restore y, ahora, también 2.5 GiB por defecto para el flujo completo).
+- `backup-phase8.ps1` permite `-SkipMongo` para capturar MariaDB y RabbitMQ cuando MongoDB deba posponerse. El manifiesto marca MongoDB como omitido; el script no presenta esa ejecución parcial como respaldo completo.
+- Para Windows, los archivos de MariaDB se empaquetan dentro del Pod con un nombre estable antes de copiarlos, evitando nombres Linux con `:`. Las definiciones RabbitMQ se exportan bajo `/var/lib/rabbitmq`, porque `/tmp` es de solo lectura en ese Pod.
+- Cada ejecución conserva el `Backup` CR y su PVC de MariaDB para habilitar la restauración aislada. Por ello, no se debe programar una ejecución periódica hasta definir retención y limpieza; cada respaldo retenido ocupa un PVC adicional de hasta 4 GiB en el clúster.
+- Aún no se configuró una tarea programada. Se decidirá frecuencia y retención junto con el destino externo y los objetivos RPO/RTO, en lugar de aplicar una política arbitraria.
 
 ## Alcance actual
 
@@ -57,7 +78,13 @@ El flujo ejecutable se invoca desde la raíz del repositorio:
 .\scripts\restore-phase8-mariadb.ps1 -BackupName <nombre-del-backup>
 ```
 
-`backup-phase8.ps1` crea respaldos lógicos MariaDB y MongoDB, exporta definiciones RabbitMQ, cifra los artefactos con el destinatario age de `.sops.yaml` y calcula SHA-256. Conserva el `Backup` CR y PVC lógico de MariaDB para poder probar `bootstrapFrom.backupRef` en el mismo clúster; el PVC temporal de MongoDB se elimina después de copiar el dump cifrado.
+`backup-phase8.ps1` crea respaldos lógicos MariaDB y MongoDB, exporta definiciones RabbitMQ, cifra los artefactos con el destinatario age de `.sops.yaml` y calcula SHA-256. Conserva el `Backup` CR y PVC lógico de MariaDB para poder probar `bootstrapFrom.backupRef` en el mismo clúster; el PVC temporal de MongoDB se elimina después de copiar el dump cifrado. El umbral predeterminado del flujo completo es 2.5 GiB de RAM libre y puede usarse `-SkipMongo` para registrar una ejecución parcial segura cuando MongoDB se posponga:
+
+```powershell
+.\scripts\backup-phase8.ps1 -SkipMongo
+```
+
+`-SkipMongo` no reduce el umbral predeterminado de 2.5 GiB. Si se decide ejecutar solo MariaDB y definiciones RabbitMQ con un umbral menor, este debe indicarse conscientemente, por ejemplo `-SkipMongo -MinimumFreeMemoryGiB 1.5`; no se recomienda hacerlo cuando Windows o Docker Desktop estén bajo presión de memoria. La restauración de MariaDB conserva por separado su umbral de 2.5 GiB.
 
 `restore-phase8-mariadb.ps1` crea una MariaDB independiente, sin Galera, con un PVC propio en `store-data`, la inicializa desde el `Backup` CR y ejecuta una consulta de verificación de productos. Mantiene los recursos de ensayo para inspección y configura que el PVC de esa instancia se elimine al borrar el CR. No modifica `store-mariadb` ni sus PVC.
 
@@ -80,11 +107,11 @@ Por cada ciclo, registrar fecha UTC, commit de Git, versiones, nombres y tamaño
 
 ## Criterios de aceptación
 
-- [ ] Existe al menos un respaldo legible de MariaDB y MongoDB con checksum verificado.
+- [ ] Existe un respaldo cifrado de MariaDB con checksum verificado; falta el respaldo de MongoDB y verificar legibilidad mediante restauración.
 - [ ] Los respaldos cifrados están copiados fuera del almacenamiento de la laptop, una vez configurado el destino externo.
-- [ ] Una restauración de ensayo aislada recupera los datos y pasa las verificaciones de salud y conteo.
-- [ ] La exportación/importación de definiciones RabbitMQ está validada y el reporte deja claro si se recuperaron mensajes.
-- [ ] Se documentan frecuencia, retención, RPO y RTO acordados.
+- [ ] Una restauración de ensayo aislada recupera los datos y pasa las verificaciones de salud y conteo. Bloqueada por el umbral de 2.5 GiB de RAM libre.
+- [ ] La exportación de definiciones RabbitMQ está creada; falta probar la importación. El archivo no contiene mensajes.
+- [ ] Se documentan frecuencia, retención, RPO y RTO acordados. Siguen pendientes; no se ha creado una programación automática.
 - [ ] La clave privada age y las credenciales de recuperación tienen copia segura fuera del repositorio.
 
 ## Referencias técnicas
@@ -94,3 +121,4 @@ Por cada ciclo, registrar fecha UTC, commit de Git, versiones, nombres y tamaño
 - [MongoDB: `mongorestore` y `--oplogReplay`](https://www.mongodb.com/docs/database-tools/mongorestore/)
 - [RabbitMQ: exportación e importación de definiciones](https://www.rabbitmq.com/docs/definitions)
 - [RabbitMQ: respaldo/restauración de datos de nodos y mensajes](https://www.rabbitmq.com/docs/backup)
+
