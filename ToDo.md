@@ -24,8 +24,10 @@ improvements in order.
   update the API client to discover the current primary.
 - [x] Decide that Redis is a disposable cache. Disable RDB/AOF persistence and
   bypass the cache when Redis is unavailable.
-- [ ] Add monitoring and backup/restore plans for MariaDB.
-- [ ] Test database restore procedures regularly.
+- [ ] Implement and validate the K3s backup/restore plan documented in
+  `docs/phase-8-backup-restore.md`; run its MariaDB drill, then add MongoDB
+  restore validation and decide whether RabbitMQ messages need recovery.
+- [ ] Add MariaDB monitoring and alerting.
 
 ## 3. Make database routing cluster-aware
 

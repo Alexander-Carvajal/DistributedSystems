@@ -20,6 +20,14 @@ spec:
         - name: readWrite
           db: store_reviews
       scramCredentialsSecretName: store-mongodb-scram
+    - name: store_backup
+      db: admin
+      passwordSecretRef:
+        name: store-mongodb-backup-user
+      roles:
+        - name: backup
+          db: admin
+      scramCredentialsSecretName: store-mongodb-backup-scram
   statefulSet:
     spec:
       template:
