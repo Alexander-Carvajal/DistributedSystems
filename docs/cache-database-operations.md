@@ -29,9 +29,9 @@ Si Redis/Sentinel no está disponible, el API consulta MariaDB directamente y de
 El laboratorio usa imágenes locales con `imagePullPolicy: Never`; Flux no construye imágenes desde el código fuente. Después de fusionar los cambios y cuando la RAM disponible permita una compilación segura:
 
 ```powershell
-docker build -t store-api:phase3 .\application
+docker build -t store-api:phase3 -t store-api:phase4 .\application
 docker build -t store-worker:phase3 .\worker
-k3d image import store-api:phase3 store-worker:phase3 --cluster distributed-lab
+k3d image import store-api:phase3 store-api:phase4 store-worker:phase3 --cluster distributed-lab
 kubectl --kubeconfig .tools/kubeconfig rollout restart deployment/store-api deployment/store-worker -n store-application
 kubectl --kubeconfig .tools/kubeconfig rollout status deployment/store-api -n store-application --timeout=5m
 kubectl --kubeconfig .tools/kubeconfig rollout status deployment/store-worker -n store-application --timeout=5m

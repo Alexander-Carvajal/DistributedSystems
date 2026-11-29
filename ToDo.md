@@ -66,7 +66,7 @@ improvements in order.
 - [ ] Manage secrets outside checked-in environment files.
 - [ ] Add TLS at the public ingress.
 - [ ] Add API authentication and rate limiting where appropriate.
-- [ ] Adopt database migrations.
+- [x] Adopt versioned database migrations for MariaDB and MongoDB.
 - [x] Enable K3s metadata audit logging with bounded local rotation; external forwarding to Wazuh remains pending.
 - [x] Document operational and recovery procedures in `docs/observability-operations.md`, `docs/cache-database-operations.md`, and `docs/phase-8-backup-restore.md`; the MongoDB and isolated restore drills are still pending.
 
