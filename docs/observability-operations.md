@@ -1,0 +1,73 @@
+# Runbook operativo de observabilidad
+
+## Alcance del laboratorio
+
+La observabilidad del laboratorio usa el stack `grafana/otel-lgtm` en el namespace `observability`. Incluye Grafana, Prometheus, Loki, Tempo y dos OpenTelemetry Collectors. Flux administra los manifiestos desde `deploy/platform/observability`.
+
+La laptop tiene un solo nodo K3s. El PVC de LGTM es de 10 GiB y usa `local-path`, por lo que los datos no sobreviven a la pérdida del equipo. Las alertas se ven en Grafana; no hay un receptor externo de notificaciones configurado. El Collector obtiene métricas del nodo Linux de k3d, no sustituye una medición directa de la memoria física de Windows.
+
+## Acceso
+
+- Grafana: `http://grafana.localhost:8081`
+- Usuario: `admin`; la contraseña se provisiona desde `.env` con `scripts/setup-phase6-secrets.ps1`. No guardes la contraseña en este runbook.
+- Dashboards: **Store API RED**, **Store Cluster Health**, **Store RabbitMQ Queues** y **Store MariaDB Galera**.
+- Reglas: en Grafana abre **Alerting → Alert rules**, carpeta **Store Platform**.
+
+## Chequeo de salud
+
+Ejecuta estos comandos desde la raíz del repositorio:
+
+```powershell
+kubectl --kubeconfig .tools/kubeconfig get kustomization store-observability -n flux-system
+kubectl --kubeconfig .tools/kubeconfig get pods -n observability -o wide
+kubectl --kubeconfig .tools/kubeconfig get pvc -n observability
+kubectl --kubeconfig .tools/kubeconfig exec -n observability otel-lgtm-0 -- curl -fsS http://127.0.0.1:9090/-/ready
+kubectl --kubeconfig .tools/kubeconfig exec -n observability otel-lgtm-0 -- curl -fsS http://127.0.0.1:9090/-/healthy
+```
+
+Resultado esperado:
+
+- `store-observability` está `READY=True` y `STATUS=Applied`.
+- `otel-lgtm-0`, el DaemonSet agente y el Deployment gateway tienen todos sus contenedores `Ready`.
+- `data-otel-lgtm-0` está `Bound`.
+- Las comprobaciones de Prometheus `/-/ready` y `/-/healthy` responden HTTP 200.
+
+En **Grafana → Explore → Prometheus**, consulta `up{job="observability/mariadb-galera"}`. Deben aparecer tres series con valor `1`. `up{job="observability/rabbitmq-queues"}` debe mostrar valor `1`. Las métricas de MariaDB usan el job `observability/mariadb-galera`.
+
+## Alertas y respuesta
+
+| Alerta | Revisión inicial |
+| --- | --- |
+| `Store API fast error-budget burn` o `Store API sustained error-budget burn` | Abre el dashboard RED; revisa errores por operación, traces recientes y salud de API, MariaDB y MongoDB. |
+| `Store API p95 latency above 500ms` | Compara p95 por servicio y span; inspecciona traces lentos y estado del router de MariaDB. |
+| `Store queue backlog above 100` | Revisa consumidores del worker y mensajes listos. La alerta incluye colas principales y retry. |
+| `Store dead-letter queue is not empty` | Inspecciona motivo y payload del mensaje antes de decidir un replay. No borres la DLQ como primera respuesta. |
+| `RabbitMQ metrics scrape unavailable` | Revisa `store-queue` y el endpoint `store-queue:15692`; consulta los logs del Pod agente. Mientras esté activa, los gráficos de colas pueden estar incompletos. |
+| `MariaDB Galera metrics scrape incomplete` | Revisa que los tres Pods MariaDB estén listos y el Service `store-mariadb-metrics` alcance al exporter. No interpretes un scrape parcial como clúster sano. |
+
+Si una alerta no se resuelve, captura el nombre, hora, consulta PromQL y estado de los Pods antes de reiniciar componentes. No apliques cambios sobre los PVC de datos para corregir un problema de telemetría.
+
+## Límites de señales
+
+- El porcentaje de CPU y memoria del dashboard se calcula con las métricas `system_cpu_time_seconds_total` y `system_memory_usage_bytes` del nodo k3d.
+- El contador `store_catalog_cache_requests_total` se crea solo cuando se consulta `/products/cheapest`. Si el panel de caché no tiene datos, primero comprueba que haya tráfico de ese endpoint; ausencia de muestras no equivale a una tasa de aciertos de cero.
+- Las definiciones de RabbitMQ y su profundidad de cola no respaldan los mensajes. La exportación de definiciones no incluye contenido de colas.
+- Las alertas no envían correo ni notificaciones externas. Deben revisarse en la interfaz de Grafana.
+- No hay aún alerta de ocupación del PVC ni política de retención externa para las señales. Revisa periódicamente el uso del PVC y define retención antes de ampliar la carga.
+
+## Operación con memoria limitada
+
+En la última comprobación del laboratorio, Windows tenía **1.76 GiB de RAM física libre (88% de uso)**. El clúster y los tres componentes de observabilidad estaban listos, pero ese margen no justifica reiniciar ni escalar LGTM. Antes de cualquier cambio que reinicie pods, comprueba memoria física libre y pospónlo si no hay al menos 2.5 GiB libres. No despliegues otra instancia de LGTM para probar alertas en esta laptop.
+
+Para liberar recursos cuando no necesites el laboratorio, detén el clúster completo con `k3d cluster stop distributed-lab`; al reanudarlo, repite el chequeo de salud de esta guía. Esto detiene también las aplicaciones y los exporters hasta que K3s vuelva a iniciar.
+
+## Estado verificado — 2026-11-29
+
+- `store-observability`: `Ready=True`, revisión `main@sha1:7fc0867ee3e91dce147ac20c7183913e2adaf5a3`.
+- LGTM, agente y gateway: `1/1 Ready`; PVC de LGTM `Bound`.
+- En Prometheus, `up{job="observability/mariadb-galera"}` devolvió tres series con valor `1`; `up{job="observability/rabbitmq-queues"}` devolvió una serie con valor `1`.
+- Las expresiones nuevas de CPU, memoria y conteo de Pods se ejecutaron sin error y devolvieron series. La expresión de uso de memoria devolvió 44.7% para el nodo k3d durante la consulta.
+- Las consultas corregidas de backlog de RabbitMQ devolvieron las seis colas esperadas con cero mensajes listos; la consulta de DLQ devolvió cero.
+- `kubectl kustomize deploy/platform/observability` y `git diff --check` finalizaron correctamente.
+- Las consultas validan las métricas y expresiones corregidas contra Prometheus. El contenido versionado de dashboards y alertas coincide con `main`, y Flux reporta esa misma revisión aplicada. La carga de reglas en Grafana no se comprobó desde su interfaz; se verificaron las expresiones PromQL contra Prometheus.
+- El contador de caché no tenía muestras en la consulta realizada; se documenta como dependiente del tráfico al endpoint.
