@@ -86,10 +86,9 @@ const releaseCatalogCacheLock = async (lockKey, lockToken) => {
 };
 
 class HttpError extends Error {
-  constructor(statusCode, message, trace) {
+  constructor(statusCode, message) {
     super(message);
     this.statusCode = statusCode;
-    this.trace = trace;
   }
 }
 
@@ -111,10 +110,9 @@ const readJsonBody = async (request) => {
   }
 };
 
-const sendJson = (response, statusCode, payload, trace = []) => {
+const sendJson = (response, statusCode, payload) => {
   response.writeHead(statusCode, {
     "content-type": "application/json; charset=utf-8",
-    "x-request-trace": trace.join(" -> "),
   });
   response.end(JSON.stringify(payload));
 };
@@ -127,12 +125,6 @@ const start = async () => {
     throw new Error("PORT must be an integer between 1 and 65535");
   }
   const server = createServer((request, response) => {
-    const trace = [
-      request.headers["x-presentation-lb"] || "presentation-lb-unknown",
-      request.headers["x-web-node"] || "web-node-unknown",
-      request.headers["x-application-lb"] || "application-lb-unknown",
-      process.env.APPLICATION_NODE || "app-node-unknown",
-    ];
     void (async () => {
       const pathname = new URL(request.url, "http://localhost").pathname;
 
@@ -172,7 +164,6 @@ const start = async () => {
           response,
           200,
           { status: "ok", cache },
-          [...trace, required("DB_ROUTER_NAME"), "mongodb replica set", `redis ${cache}`],
         );
         return;
       }
@@ -182,30 +173,26 @@ const start = async () => {
           service: "store-catalog-api",
           products: "/products/cheapest",
           reviews: "/products/{sku}/reviews",
-        }, trace);
+        });
         return;
       }
 
       if (request.method === "GET" && pathname === "/products/cheapest") {
-        trace.push("redis (cache lookup)");
         let cached;
         let cacheAvailable = true;
         try {
           cached = await redis.get(catalogCacheKey);
         } catch (error) {
           cacheAvailable = false;
-          trace[trace.length - 1] = "redis unavailable (cache bypass)";
           console.error("Cache lookup failed; querying Galera directly:", error.message);
         }
         if (cached) {
           cacheRequests.add(1, { result: "hit" });
-          trace[trace.length - 1] = "redis (cache hit)";
-          sendJson(response, 200, JSON.parse(cached), trace);
+          sendJson(response, 200, JSON.parse(cached));
           return;
         }
         if (cacheAvailable) {
           cacheRequests.add(1, { result: "miss" });
-          trace[trace.length - 1] = "redis (cache miss)";
           const refreshLockKey = `${catalogCacheKey}:refresh-lock`;
           const refreshLockToken = randomUUID();
           let refreshStarted;
@@ -220,7 +207,6 @@ const start = async () => {
           } catch (error) {
             cacheAvailable = false;
             await releaseCatalogCacheLock(refreshLockKey, refreshLockToken);
-            trace[trace.length - 1] = "redis unavailable (cache bypass)";
             console.error("Cache refresh lock failed; querying Galera directly:", error.message);
           }
 
@@ -231,11 +217,9 @@ const start = async () => {
             } catch (error) {
               cacheAvailable = false;
               await releaseCatalogCacheLock(refreshLockKey, refreshLockToken);
-              trace[trace.length - 1] = "redis unavailable (cache bypass)";
               console.error("Cache generation read failed; querying Galera directly:", error.message);
             }
             if (cacheAvailable) {
-              trace.push(required("DB_ROUTER_NAME"));
               try {
                 const [products] = await pool.execute(
                   "SELECT id, sku, name, description, price FROM products ORDER BY price ASC, id ASC LIMIT 10",
@@ -252,15 +236,10 @@ const start = async () => {
                     JSON.stringify(products),
                     catalogCacheTtlSeconds,
                   );
-                  trace.push(
-                    cachedResult === 1
-                      ? `redis (cache write, TTL ${catalogCacheTtlSeconds}s)`
-                      : "redis (cache refresh superseded by invalidation)",
-                  );
                 } catch (error) {
                   console.error("Cache write failed; returning database result:", error.message);
                 }
-                sendJson(response, 200, products, trace);
+                sendJson(response, 200, products);
                 return;
               } finally {
                 await releaseCatalogCacheLock(refreshLockKey, refreshLockToken);
@@ -274,36 +253,31 @@ const start = async () => {
                 cached = await redis.get(catalogCacheKey);
               } catch (error) {
                 cacheAvailable = false;
-                trace[trace.length - 1] = "redis unavailable (cache bypass)";
                 console.error("Cache wait failed; querying Galera directly:", error.message);
                 break;
               }
               if (cached) {
-                trace[trace.length - 1] = "redis (cache refreshed by another API request)";
-                sendJson(response, 200, JSON.parse(cached), trace);
+                sendJson(response, 200, JSON.parse(cached));
                 return;
               }
               await new Promise((resolve) => setTimeout(resolve, 100));
             }
             if (cacheAvailable) {
-              throw new HttpError(503, "Catalog refresh is pending; retry shortly", trace);
+              throw new HttpError(503, "Catalog refresh is pending; retry shortly");
             }
           }
         }
-        trace.push(required("DB_ROUTER_NAME"));
         const [products] = await pool.execute(
           "SELECT id, sku, name, description, price FROM products ORDER BY price ASC, id ASC LIMIT 10",
         );
         if (cacheAvailable) {
           try {
             await redis.set(catalogCacheKey, JSON.stringify(products), "EX", catalogCacheTtlSeconds);
-            trace.push(`redis (cache write, TTL ${catalogCacheTtlSeconds}s)`);
           } catch (error) {
-            trace.push("redis unavailable (cache write skipped)");
             console.error("Cache write failed; returning database result:", error.message);
           }
         }
-        sendJson(response, 200, products, trace);
+        sendJson(response, 200, products);
         return;
       }
 
@@ -324,7 +298,6 @@ const start = async () => {
           response,
           200,
           { status: "cleared" },
-          [...trace, "redis (catalog cache cleared)"],
         );
         return;
       }
@@ -338,7 +311,7 @@ const start = async () => {
           .limit(50)
           .project({ _id: 0, reviewer: 1, rating: 1, comment: 1, createdAt: 1 })
           .toArray();
-        sendJson(response, 200, { sku: productSku, reviews: productReviews }, [...trace, "mongodb"]);
+        sendJson(response, 200, { sku: productSku, reviews: productReviews });
         return;
       }
 
@@ -363,12 +336,11 @@ const start = async () => {
         ) {
           throw new HttpError(400, "Provide reviewer, rating (1-5), and comment within the allowed lengths");
         }
-        trace.push(`${required("DB_ROUTER_NAME")} (product lookup)`);
         const [matches] = await pool.execute("SELECT 1 FROM products WHERE sku = ? LIMIT 1", [
           reviewMatch[1],
         ]);
         if (matches.length === 0) {
-          throw new HttpError(404, "Product not found", trace);
+          throw new HttpError(404, "Product not found");
         }
         const review = {
           sku: reviewMatch[1],
@@ -379,12 +351,12 @@ const start = async () => {
         };
         const idempotencyKey = request.headers["idempotency-key"];
         if (typeof idempotencyKey !== "string" || !/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)) {
-          throw new HttpError(400, "Provide an Idempotency-Key header between 8 and 128 safe characters", trace);
+          throw new HttpError(400, "Provide an Idempotency-Key header between 8 and 128 safe characters");
         }
         const existingReview = await reviews.findOne({ idempotencyKey });
         if (existingReview) {
           const { _id, idempotencyKey: _key, ...savedReview } = existingReview;
-          sendJson(response, 200, { id: idempotencyKey, ...savedReview, idempotentReplay: true }, [...trace, "mongodb (idempotent replay)"]);
+          sendJson(response, 200, { id: idempotencyKey, ...savedReview, idempotentReplay: true });
           return;
         }
         try {
@@ -396,13 +368,13 @@ const start = async () => {
           });
         } catch (error) {
           console.error("Review event could not be confirmed by RabbitMQ:", error.message);
-          throw new HttpError(503, "Review could not be queued; retry with the same Idempotency-Key", trace);
+          throw new HttpError(503, "Review could not be queued; retry with the same Idempotency-Key");
         }
-        sendJson(response, 202, { id: idempotencyKey, status: "queued" }, [...trace, "rabbitmq (reviews.created)"]);
+        sendJson(response, 202, { id: idempotencyKey, status: "queued" });
         return;
       }
 
-      sendJson(response, 404, { error: "Not found" }, trace);
+      sendJson(response, 404, { error: "Not found" });
     })().catch((error) => {
       if (!(error instanceof HttpError)) {
         console.error("Request failed:", error);
@@ -415,7 +387,6 @@ const start = async () => {
         response,
         error instanceof HttpError ? error.statusCode : 503,
         { error: error instanceof HttpError ? error.message : "Service temporarily unavailable" },
-        error instanceof HttpError && error.trace ? error.trace : trace,
       );
     });
   });
