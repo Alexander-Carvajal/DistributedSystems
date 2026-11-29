@@ -57,6 +57,9 @@ improvements in order.
   distributed traces and W3C context propagation.
 - [x] Document how to find and inspect traces in Grafana in
   `docs/observability-operations.md`.
+- [ ] Confirm a browser-to-API-to-worker trace appears in Tempo during the next
+  live K3s verification; this change was not deployed or exercised against the
+  running cluster.
 
   The telemetry path is the K3s deployment. Standalone Docker Compose remains a
   lightweight functional demo and does not start a collector or tracing backend.
