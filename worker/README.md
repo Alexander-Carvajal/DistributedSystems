@@ -3,8 +3,12 @@
 The worker consumes versioned AMQP JSON events from durable quorum queues:
 
 - `reviews.created` persists a review to MongoDB. `Idempotency-Key` is stored under a unique sparse index so redelivery cannot create duplicates.
-- `catalog.refresh` queries the ten cheapest catalog items once and fills the shared Redis cache for 60 seconds.
-- `catalog.changed` invalidates the catalog cache.
+- `catalog.refresh` remains available for queued refresh requests from older API instances. It fills the shared Redis cache only while its refresh-lock token and cache generation are still current.
+- `catalog.changed` increments the catalog cache generation and invalidates the cache and refresh lock atomically.
+
+The API and worker read the same `CATALOG_CACHE_KEY` and `CATALOG_CACHE_TTL_SECONDS` from `store-api-config`. The current key is `store:products:cheapest:v1`, and the TTL is 60 seconds. On a miss, the API acquires `<key>:refresh-lock` with Redis `NX`; only the request that acquires it queries MariaDB and fills the cache. Other requests wait up to 3 seconds for that result, then receive `503` and can retry. The lock expires after 30 seconds if its owner stops responding. A generation check prevents an in-flight refresh from restoring stale data after invalidation.
+
+After a catalog write, call `POST /cache/clear`. The API increments the generation and deletes only the configured catalog key and its refresh lock, not the whole Redis database. Redis is a disposable cache: if it is unavailable, the API reads MariaDB directly and skips the cache write. See [the cache and database operations guide](../docs/cache-database-operations.md) for the key/TTL configuration, rebuild steps, and MariaDB monitoring.
 
 Review processing retries through a five-second quorum retry queue up to five deliveries, then moves the message to `reviews.dlq`. RabbitMQ publisher confirms make the API return `202 Accepted` only after the broker accepts the event. The review GET endpoint becomes consistent after the worker commits it to MongoDB.
 
