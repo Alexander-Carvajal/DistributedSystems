@@ -38,11 +38,6 @@ spec:
                 name: store-api-config
             - secretRef:
                 name: store-api-credentials
-          env:
-            - name: APPLICATION_NODE
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.name
           resources:
             requests:
               cpu: 100m
