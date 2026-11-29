@@ -208,13 +208,13 @@ Chaos Monkey registró 29 sondas: 28 exitosas y una fallida, equivalente a 96.55
 
 ### Nagios y observabilidad
 
-Nagios está publicado en el puerto 8088, pero la configuración existente no es evidencia confiable del estado de todos los servicios:
+Nagios está publicado en el puerto 8088. Su configuración ahora coincide con los servicios de Compose:
 
-- Busca hosts `mongodb` y `redis`, mientras Compose define `mongodb1`–`mongodb3`, `redis-primary`, `redis-replica` y los Sentinel.
-- Durante la corrida registró `CRITICAL/DOWN` e `Invalid hostname` para esos nombres antiguos.
-- También reportó advertencias por hosts sin contactos o grupos de contactos configurados.
+- Revisa cada nodo `mongodb1`–`mongodb3`, `redis-primary`, `redis-replica`, los tres Sentinel y `database-proxy`.
+- Usa `/readyz` para comprobar la preparación de cada nodo API; el resto de sondeos valida puertos TCP o HTTP.
+- Las comprobaciones de Nagios aparecen en su interfaz. El envío de notificaciones desde Nagios aún requiere definir un receptor de correo o webhook.
 
-Las trazas `X-Request-Trace`, logs de Chaos Monkey y reportes JMeter ayudaron a reconstruir el comportamiento, pero no se midieron formalmente MTTD, MTTR, consumo de CPU/memoria ni métricas centrales. No se implementó OpenTelemetry.
+Las trazas `X-Request-Trace`, logs de Chaos Monkey y reportes JMeter ayudaron a reconstruir el comportamiento. El overlay K3s ahora usa OpenTelemetry para enviar logs, métricas y trazas a LGTM; consulta [el runbook](docs/observability-operations.md) para su estado y límites.
 
 ### Incidencias iniciales y correcciones
 
@@ -240,7 +240,7 @@ Espera a que termine cada comando, en especial el apagado de Galera. No borres l
 - **Chaos Monkey:** se probó únicamente el grupo `web`. Los mapeos actuales `redis` y `mongodb` del script de Chaos Monkey apuntan a nombres antiguos y no corresponden a los servicios definidos en Compose; no usar esos grupos como evidencia hasta corregir el mapeo.
 - **Fallos no ejecutados:** balanceadores master y backup, API, MongoDB, Redis, dos fallas en una capa, caída completa del host, pérdida de red, presión de CPU/memoria/disco, latencia de dependencias y recuperación tras fallar toda la pila.
 - **Duración de carga:** faltan stress, spike, soak y cargas de 10–30 minutos. Las cifras medidas no predicen la capacidad de producción.
-- **Datos y operación:** el flujo de respaldo/restauración de K3s está implementado; faltan el respaldo de MongoDB, la restauración aislada y una copia externa por límites de RAM y falta de destino. MariaDB ya tiene dashboard y alerta de scrapes; Grafana tiene paneles y alertas locales. Siguen pendientes corregir Nagios, notificaciones externas y retención fuera de la laptop.
+- **Datos y operación:** el flujo de respaldo/restauración de K3s está implementado; faltan el respaldo de MongoDB, la restauración aislada y una copia externa por límites de RAM y falta de destino. Grafana tiene alertas agrupadas y un contacto webhook provisionado; el envío real requiere el endpoint/token local y una prueba. Las señales tienen retención acotada en la laptop, pero falta copia externa y alerta de capacidad del PVC. Nagios tiene destinos corregidos; falta configurar un canal de notificación propio.
 - **Trazas:** la cabecera de traza es útil para la demostración, pero no sustituye trazas distribuidas con OpenTelemetry.
 
 `resilience-lab/TEST-PLAN.md` describe los escenarios pendientes con más detalle. El documento de resultados enlazado arriba conserva el registro detallado de esa ejecución.

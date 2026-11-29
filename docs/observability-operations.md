@@ -4,12 +4,12 @@
 
 La observabilidad del laboratorio usa el stack `grafana/otel-lgtm` en el namespace `observability`. Incluye Grafana, Prometheus, Loki, Tempo y dos OpenTelemetry Collectors. Flux administra los manifiestos desde `deploy/platform/observability`.
 
-La laptop tiene un solo nodo K3s. El PVC de LGTM es de 10 GiB y usa `local-path`, por lo que los datos no sobreviven a la pérdida del equipo. Las alertas se ven en Grafana; no hay un receptor externo de notificaciones configurado. El Collector obtiene métricas del nodo Linux de k3d, no sustituye una medición directa de la memoria física de Windows.
+La laptop tiene un solo nodo K3s. El PVC de LGTM es de 10 GiB y usa `local-path`, por lo que los datos no sobreviven a la pérdida del equipo. Las alertas de Grafana se envían al webhook HTTPS definido localmente en `.env`; su URL y token se aplican al clúster con `scripts/setup-phase6-secrets.ps1` y no se guardan en Git. La política agrupa por alerta, servicio y severidad, espera 30 segundos antes del primer envío, agrupa cambios durante 5 minutos y repite cada 4 horas. El Collector obtiene métricas del nodo Linux de k3d, no sustituye una medición directa de la memoria física de Windows.
 
 ## Acceso
 
 - Grafana: `http://grafana.localhost:8081`
-- Usuario: `admin`; la contraseña se provisiona desde `.env` con `scripts/setup-phase6-secrets.ps1`. No guardes la contraseña en este runbook.
+- Usuario: `admin`; la contraseña y el webhook se provisionan desde `.env` con `scripts/setup-phase6-secrets.ps1`. No guardes contraseñas, URL con token ni tokens en este runbook.
 - Dashboards: **Store API RED**, **Store Cluster Health**, **Store RabbitMQ Queues** y **Store MariaDB Galera**.
 - Reglas: en Grafana abre **Alerting → Alert rules**, carpeta **Store Platform**.
 
@@ -45,6 +45,10 @@ En **Grafana → Explore → Prometheus**, consulta `up{job="observability/maria
 | `RabbitMQ metrics scrape unavailable` | Revisa `store-queue` y el endpoint `store-queue:15692`; consulta los logs del Pod agente. Mientras esté activa, los gráficos de colas pueden estar incompletos. |
 | `MariaDB Galera metrics scrape incomplete` | Revisa que los tres Pods MariaDB estén listos y el Service `store-mariadb-metrics` alcance al exporter. No interpretes un scrape parcial como clúster sano. |
 
+Las alertas provisionadas usan el contacto `store-alert-webhook`. Para comprobar el destino, abre **Alerting → Contact points** y envía una prueba controlada desde Grafana. El webhook recibe un JSON con el estado y las etiquetas/anotaciones de cada alerta; conserva tanto las notificaciones `firing` como `resolved`.
+
+Si actualizas la URL o el token en `.env`, vuelve a ejecutar `scripts/setup-phase6-secrets.ps1`. En un clúster ya sincronizado, las variables de entorno del Pod no cambian hasta recrearlo; comprueba primero la memoria disponible según la sección de abajo y entonces aplica `kubectl --kubeconfig .tools/kubeconfig rollout restart statefulset/otel-lgtm -n observability`.
+
 Si una alerta no se resuelve, captura el nombre, hora, consulta PromQL y estado de los Pods antes de reiniciar componentes. No apliques cambios sobre los PVC de datos para corregir un problema de telemetría.
 
 ## Límites de señales
@@ -52,8 +56,9 @@ Si una alerta no se resuelve, captura el nombre, hora, consulta PromQL y estado 
 - El porcentaje de CPU y memoria del dashboard se calcula con las métricas `system_cpu_time_seconds_total` y `system_memory_usage_bytes` del nodo k3d.
 - El contador `store_catalog_cache_requests_total` se crea solo cuando se consulta `/products/cheapest`. Si el panel de caché no tiene datos, primero comprueba que haya tráfico de ese endpoint; ausencia de muestras no equivale a una tasa de aciertos de cero.
 - Las definiciones de RabbitMQ y su profundidad de cola no respaldan los mensajes. La exportación de definiciones no incluye contenido de colas.
-- Las alertas no envían correo ni notificaciones externas. Deben revisarse en la interfaz de Grafana.
-- No hay aún alerta de ocupación del PVC ni política de retención externa para las señales. Revisa periódicamente el uso del PVC y define retención antes de ampliar la carga.
+- Prometheus conserva hasta 7 días o 2 GiB de métricas, lo que ocurra primero; Loki conserva 7 días; Tempo conserva 7 días.
+- La retención limita el crecimiento local, pero no crea una copia externa. Las señales y la configuración de Grafana siguen en el PVC `local-path` de 10 GiB y se pierden si se pierde el equipo. Revisa el uso del PVC antes de aumentar carga; falta definir una alerta de capacidad y un destino de respaldo externo.
+- Nagios comprueba conectividad TCP de MariaDB, MongoDB, Redis, Sentinel y el proxy de base de datos, además de disponibilidad HTTP de los balanceadores, nodos web y API. Estas sondas validan puerto/HTTP, no autenticación ni consistencia de réplica.
 
 ## Operación con memoria limitada
 
