@@ -79,6 +79,15 @@ improvements in order.
 - [x] Enable K3s metadata audit logging with bounded local rotation; external forwarding to Wazuh remains pending.
 - [x] Document operational and recovery procedures in `docs/observability-operations.md`, `docs/cache-database-operations.md`, and `docs/phase-8-backup-restore.md`; the MongoDB and isolated restore drills are still pending.
 
+## 7. Operate alerts and retained signals
+
+- [x] Route Grafana alerts to a webhook with bearer credentials stored outside Git.
+- [x] Bound local metrics, logs, and traces retention to protect the 10 GiB LGTM volume.
+- [x] Align Nagios targets with Compose services and check API readiness.
+- [ ] Configure and verify the actual webhook endpoint/token in the local secret store.
+- [ ] Configure a notification receiver for Nagios.
+- [ ] Add an LGTM PVC capacity alert and choose off-host signal storage/backup.
+
 ## Suggested implementation order
 
 1. Replace the single MongoDB and Redis instances with managed or replicated

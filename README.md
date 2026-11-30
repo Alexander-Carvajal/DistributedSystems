@@ -208,13 +208,15 @@ Chaos Monkey registró 29 sondas: 28 exitosas y una fallida, equivalente a 96.55
 
 ### Nagios y observabilidad
 
-Nagios está publicado en el puerto 8088, pero la configuración existente no es evidencia confiable del estado de todos los servicios:
+Nagios está publicado en el puerto 8088 y su configuración ahora coincide con los servicios de Compose:
 
-- Busca hosts `mongodb` y `redis`, mientras Compose define `mongodb1`–`mongodb3`, `redis-primary`, `redis-replica` y los Sentinel.
-- Durante la corrida registró `CRITICAL/DOWN` e `Invalid hostname` para esos nombres antiguos.
-- También reportó advertencias por hosts sin contactos o grupos de contactos configurados.
+- Revisa cada nodo `mongodb1`–`mongodb3`, `redis-primary`, `redis-replica`, los tres Sentinel y `database-proxy`.
+- Usa `/readyz` para comprobar la preparación de cada nodo API; el resto de sondeos valida puertos TCP o HTTP.
+- Las comprobaciones de Nagios aparecen en su interfaz; Nagios todavía no tiene un receptor de notificaciones configurado.
 
-En esa corrida, la cabecera `X-Request-Trace`, los logs de Chaos Monkey y los reportes JMeter ayudaron a reconstruir el comportamiento. Entonces no se midieron formalmente MTTD, MTTR ni métricas centrales; OpenTelemetry se incorporó después para el despliegue K3s.
+En K3s, Grafana provisiona las alertas, el contacto HTTPS y la política agrupada desde Git. Para entregar notificaciones se deben definir `GRAFANA_ALERT_WEBHOOK_URL` y `GRAFANA_ALERT_WEBHOOK_TOKEN` en el `.env` local y ejecutar `scripts/setup-phase6-secrets.ps1` antes de sincronizar Flux. El StatefulSet de LGTM requiere ese Secret; si falta, Grafana no inicia.
+
+La demo de Docker Compose conserva sus resultados históricos de Nagios y carga. K3s usa OpenTelemetry para enviar logs, métricas y trazas a LGTM; consulta [el runbook](docs/observability-operations.md) para el estado y los límites.
 
 ### Incidencias iniciales y correcciones
 
@@ -240,7 +242,7 @@ Espera a que termine cada comando, en especial el apagado de Galera. No borres l
 - **Chaos Monkey:** se probó únicamente el grupo `web`. Los mapeos actuales `redis` y `mongodb` del script de Chaos Monkey apuntan a nombres antiguos y no corresponden a los servicios definidos en Compose; no usar esos grupos como evidencia hasta corregir el mapeo.
 - **Fallos no ejecutados:** balanceadores master y backup, API, MongoDB, Redis, dos fallas en una capa, caída completa del host, pérdida de red, presión de CPU/memoria/disco, latencia de dependencias y recuperación tras fallar toda la pila.
 - **Duración de carga:** faltan stress, spike, soak y cargas de 10–30 minutos. Las cifras medidas no predicen la capacidad de producción.
-- **Datos y operación:** el flujo de respaldo/restauración de K3s está implementado; faltan el respaldo de MongoDB, la restauración aislada y una copia externa por límites de RAM y falta de destino. MariaDB ya tiene dashboard y alerta de scrapes; Grafana tiene paneles y alertas locales. Siguen pendientes corregir Nagios, notificaciones externas y retención fuera de la laptop.
+- **Datos y operación:** el flujo de respaldo/restauración de K3s está implementado; faltan el respaldo de MongoDB, la restauración aislada y una copia externa por límites de RAM y falta de destino. MariaDB tiene dashboard y alerta de scrapes. Grafana limita la retención local a 7 días (Prometheus también a 2 GiB); la entrega por webhook requiere configurar el Secret local y probarla. Siguen pendientes un respaldo externo de señales, alerta de capacidad del PVC y receptor de notificaciones para Nagios.
 - **Trazas:** K3s exporta trazas OpenTelemetry a Tempo. La demo independiente de Docker Compose sigue sin collector ni backend de telemetría; consulta `docs/observability-operations.md` para el flujo disponible.
 
 `resilience-lab/TEST-PLAN.md` describe los escenarios pendientes con más detalle. El documento de resultados enlazado arriba conserva el registro detallado de esa ejecución.

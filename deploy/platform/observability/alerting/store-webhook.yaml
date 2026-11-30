@@ -1,0 +1,20 @@
+apiVersion: 1
+contactPoints:
+  - orgId: 1
+    name: store-alert-webhook
+    receivers:
+      - uid: store_alert_webhook
+        type: webhook
+        settings:
+          url: $GRAFANA_ALERT_WEBHOOK_URL
+          http_method: POST
+          authorization_scheme: Bearer
+        secure_settings:
+          authorization_credentials: $GRAFANA_ALERT_WEBHOOK_TOKEN
+policies:
+  - orgId: 1
+    receiver: store-alert-webhook
+    group_by: [alertname, service, severity]
+    group_wait: 30s
+    group_interval: 5m
+    repeat_interval: 4h
