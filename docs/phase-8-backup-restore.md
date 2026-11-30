@@ -22,8 +22,8 @@ La carpeta de evidencia se encuentra bajo `backups/phase-8/phase8-20261128t18460
 - La memoria física disponible más recientemente en el registro de esta sesión fue 1.74 GiB. No se ejecutan MongoDB ni la restauración aislada por debajo de sus umbrales (2.5 GiB para restore y, ahora, también 2.5 GiB por defecto para el flujo completo).
 - `backup-phase8.ps1` permite `-SkipMongo` para capturar MariaDB y RabbitMQ cuando MongoDB deba posponerse. El manifiesto marca MongoDB como omitido; el script no presenta esa ejecución parcial como respaldo completo.
 - Para Windows, los archivos de MariaDB se empaquetan dentro del Pod con un nombre estable antes de copiarlos, evitando nombres Linux con `:`. Las definiciones RabbitMQ se exportan bajo `/var/lib/rabbitmq`, porque `/tmp` es de solo lectura en ese Pod.
-- Cada ejecución conserva el `Backup` CR y su PVC de MariaDB para habilitar la restauración aislada. Por ello, no se debe programar una ejecución periódica hasta definir retención y limpieza; cada respaldo retenido ocupa un PVC adicional de hasta 4 GiB en el clúster.
-- Aún no se configuró una tarea programada. Se decidirá frecuencia y retención junto con el destino externo y los objetivos RPO/RTO, en lugar de aplicar una política arbitraria.
+- Cada ejecución conserva el `Backup` CR y su PVC de MariaDB para habilitar la restauración aislada. Cada respaldo retenido ocupa un PVC adicional de hasta 4 GiB; la limpieza manual es necesaria para respetar la retención definida abajo.
+- La frecuencia se definió como semanal y antes de cambios importantes. No hay tarea programada: la ejecución depende de que la laptop esté encendida y supere los umbrales de memoria y disco.
 
 ## Alcance actual
 
@@ -39,20 +39,28 @@ La topología que debe cubrir este procedimiento está declarada en los manifies
 
 Las réplicas de Galera, MongoDB y RabbitMQ comparten la misma laptop y almacenamiento local. No protegen contra pérdida del host. Una copia guardada únicamente en un PVC de `local-path` tampoco es un respaldo ante pérdida de la laptop.
 
-## Política por definir antes de automatizar
+## Política de recuperación v1
 
-No se asignan valores arbitrarios a retención, frecuencia, RPO o RTO. Antes de programar respaldos, registrar:
+Esta política está dimensionada para el laboratorio académico de una sola laptop. Sus objetivos son operativos, no un SLA de producción.
 
-| Decisión | Valor |
+| Decisión | Política |
 | --- | --- |
-| Frecuencia de respaldo de MariaDB y MongoDB | Pendiente |
-| Retención local y externa | Pendiente |
-| RPO aceptable | Pendiente |
-| RTO objetivo | Pendiente |
-| Destino externo cifrado | Pendiente; por ahora el laboratorio no tiene bucket ni servicio remoto configurado |
-| Política de mensajes RabbitMQ | Pendiente: confirmar si el proyecto necesita recuperar mensajes pendientes o solo recrear colas y bindings |
+| Frecuencia de MariaDB y MongoDB | Un respaldo completo semanal, más uno antes de una migración, cambio de esquema o intervención importante en datos. Ejecutar ambos en la misma ventana y registrar la hora de cada uno. |
+| Frecuencia de definiciones RabbitMQ | Exportarlas en cada respaldo semanal y antes de cambios en colas, exchanges o bindings. |
+| Retención local | Conservar los dos conjuntos cifrados más recientes. En el clúster, conservar como máximo los dos `Backup` CR/PVC de MariaDB más recientes; borrar los anteriores después de verificar el archivo y la copia externa. |
+| Retención fuera de la laptop | Conservar las últimas cuatro copias semanales y una copia de cada uno de los tres meses anteriores, hasta siete conjuntos distintos. Una misma copia puede contar como semanal y mensual. |
+| RPO para MariaDB y MongoDB | Hasta 7 días desde el último respaldo completo exitoso. La meta solo se cumple si ambos respaldos semanales terminaron y sus archivos están legibles e íntegros. |
+| RTO del laboratorio | Recuperar la aplicación y validar sus datos en un máximo de 8 horas desde que la laptop o el host de reemplazo está disponible. Es un objetivo aún no demostrado. |
+| Destino externo | Unidad extraíble cifrada con age, guardada separada de la laptop. Copiar solo artefactos cifrados y verificar SHA-256 después de copiarlos. No existe todavía una unidad/destino configurado. |
+| Clave privada age | Mantener una copia recuperable fuera de la laptop, separada de los respaldos y protegida con acceso equivalente al de una credencial administrativa. No guardar la clave en Git ni junto a la única copia de los archivos cifrados. |
+| Redis | No se respalda. Se reconstruye como caché desde MariaDB. |
+| Mensajes RabbitMQ | No se respaldan los mensajes. Se conservan las definiciones y el broker se recrea desde GitOps. Se acepta que una pérdida total del host pueda perder eventos `reviews.created` todavía no persistidos en MongoDB; el RPO de base de datos no cubre esos mensajes pendientes. |
 
-El destino externo debe estar fuera del disco de la laptop y el archivo debe cifrarse antes de almacenarlo allí. Mientras no exista ese destino, una copia local sirve para practicar restauraciones, pero no es recuperación ante pérdida del host.
+La ejecución será **manual semanal** mientras el laboratorio dependa de esta laptop. Antes de iniciar, exigir al menos 2.5 GiB de RAM física libre y 10 GiB de disco libre, los umbrales predeterminados del script. Si el respaldo se omite por recursos, el RPO objetivo ya no está cubierto: registrar la omisión y ejecutar en la primera ventana segura. No reducir los umbrales para cumplir el calendario.
+
+La unidad externa y la copia externa de la clave age aún no están configuradas. Además, la restauración aislada automatizada usa el `Backup` CR/PVC de MariaDB, no el archivo cifrado archivado. Hasta validar la restauración desde artefactos fuera del clúster y completar un respaldo/restauración de MongoDB, la política está **definida pero no operativa ante pérdida total de la laptop**.
+
+El respaldo de definiciones RabbitMQ no conserva mensajes. Para reducir pérdidas de reseñas ante fallos de broker, el cliente puede reintentar la misma solicitud con su `Idempotency-Key`; no existe una garantía de recuperación automática de eventos que estuvieran pendientes al perderse el host.
 
 ## Procedimiento previsto
 
@@ -88,7 +96,7 @@ El flujo ejecutable se invoca desde la raíz del repositorio:
 
 `restore-phase8-mariadb.ps1` crea una MariaDB independiente, sin Galera, con un PVC propio en `store-data`, la inicializa desde el `Backup` CR y ejecuta una consulta de verificación de productos. Mantiene los recursos de ensayo para inspección y configura que el PVC de esa instancia se elimine al borrar el CR. No modifica `store-mariadb` ni sus PVC.
 
-La cuenta `store_backup` con rol MongoDB `backup` y su contraseña SOPS/age cifrada están declaradas en los manifiestos GitOps. Flux debe reconciliar esa configuración antes de ejecutar el script de respaldo. La restauración aislada automatizada cubre MariaDB; MongoDB todavía requiere una prueba de restore y RabbitMQ requiere acordar si se recuperan mensajes.
+La cuenta `store_backup` con rol MongoDB `backup` y su contraseña SOPS/age cifrada están declaradas en los manifiestos GitOps. Flux debe reconciliar esa configuración antes de ejecutar el script de respaldo. La restauración aislada automatizada cubre MariaDB; MongoDB todavía requiere una prueba de restore. La política v1 acepta respaldar solo las definiciones de RabbitMQ, no su contenido de mensajes.
 
 Los artefactos cifrados se guardan localmente bajo `backups/phase-8/` (ignorado por Git). No hay actualmente un destino externo: copiar esos archivos a otro medio y recuperar el host requiere guardar también una copia segura de la clave privada age. No se debe aplicar un manifiesto de restauración a los PVC activos de la aplicación.
 
@@ -97,7 +105,7 @@ Los artefactos cifrados se guardan localmente bajo `backups/phase-8/` (ignorado 
 1. Usar un namespace y nombres nuevos, o un clúster de ensayo desechable. Nunca probar restauración sobre los PVC activos.
 2. Restaurar MariaDB en una instancia Galera nueva usando el procedimiento `Restore`/bootstrap del operador y las credenciales root que correspondan al respaldo. El operador advierte que las credenciales root deben coincidir con las guardadas en el respaldo.
 3. Restaurar MongoDB en una instancia aislada a partir del dump completo con replay de oplog.
-4. Importar las definiciones de RabbitMQ solo después de desplegar un broker aislado compatible. La recuperación del contenido de mensajes queda fuera de esta prueba hasta que se decida que es un requisito.
+4. Importar las definiciones de RabbitMQ solo después de desplegar un broker aislado compatible. La recuperación del contenido de mensajes queda fuera de la política v1; el ensayo valida únicamente la topología del broker.
 5. Verificar Pods/recursos listos, esquema y conteos de datos esperados, lectura/escritura de prueba y conectividad de la aplicación apuntando únicamente al entorno aislado.
 6. Eliminar los recursos de ensayo solo después de guardar evidencias y confirmar que no se tocaron PVC activos.
 
@@ -108,11 +116,11 @@ Por cada ciclo, registrar fecha UTC, commit de Git, versiones, nombres y tamaño
 ## Criterios de aceptación
 
 - [ ] Existe un respaldo cifrado de MariaDB con checksum verificado; falta el respaldo de MongoDB y verificar legibilidad mediante restauración.
-- [ ] Los respaldos cifrados están copiados fuera del almacenamiento de la laptop, una vez configurado el destino externo.
-- [ ] Una restauración de ensayo aislada recupera los datos y pasa las verificaciones de salud y conteo. Bloqueada por el umbral de 2.5 GiB de RAM libre.
-- [ ] La exportación de definiciones RabbitMQ está creada; falta probar la importación. El archivo no contiene mensajes.
-- [ ] Se documentan frecuencia, retención, RPO y RTO acordados. Siguen pendientes; no se ha creado una programación automática.
-- [ ] La clave privada age y las credenciales de recuperación tienen copia segura fuera del repositorio.
+- [ ] Los respaldos cifrados se copian fuera del almacenamiento de la laptop y se verifica el checksum posterior a la copia. La unidad externa aún no está configurada.
+- [ ] Una restauración aislada recupera MariaDB y MongoDB y pasa verificaciones de salud y conteo. Bloqueada por el umbral de 2.5 GiB de RAM libre y la falta de un ensayo de MongoDB.
+- [ ] La exportación de definiciones RabbitMQ está creada; falta probar la importación. Por política, los mensajes no se respaldan.
+- [x] Frecuencia semanal/manual, retención, RPO de 7 días, RTO objetivo de 8 horas y tratamiento de mensajes están definidos; falta automatizar o registrar cada ciclo.
+- [ ] La clave privada age y las credenciales de recuperación tienen copia segura fuera de la laptop y del repositorio.
 
 ## Referencias técnicas
 
@@ -121,4 +129,3 @@ Por cada ciclo, registrar fecha UTC, commit de Git, versiones, nombres y tamaño
 - [MongoDB: `mongorestore` y `--oplogReplay`](https://www.mongodb.com/docs/database-tools/mongorestore/)
 - [RabbitMQ: exportación e importación de definiciones](https://www.rabbitmq.com/docs/definitions)
 - [RabbitMQ: respaldo/restauración de datos de nodos y mensajes](https://www.rabbitmq.com/docs/backup)
-

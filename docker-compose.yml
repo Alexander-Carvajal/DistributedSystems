@@ -187,6 +187,9 @@ services:
       DB_PORT: 3306
       DB_ROUTER_NAME: database-proxy
       DB_POOL_LIMIT: ${DB_POOL_LIMIT:-5}
+      CATALOG_CACHE_KEY: ${CATALOG_CACHE_KEY:-store:products:cheapest:v1}
+      CATALOG_CACHE_TTL_SECONDS: ${CATALOG_CACHE_TTL_SECONDS:-60}
+      CATALOG_CACHE_REFRESH_LOCK_TTL_SECONDS: ${CATALOG_CACHE_REFRESH_LOCK_TTL_SECONDS:-30}
       DB_NAME: ${CATALOG_DB_NAME:?Set CATALOG_DB_NAME in .env}
       DB_USER: ${CATALOG_DB_USER:?Set CATALOG_DB_USER in .env}
       DB_PASSWORD: ${CATALOG_DB_PASSWORD:?Set CATALOG_DB_PASSWORD in .env}
@@ -199,7 +202,6 @@ services:
       REDIS_SENTINELS: redis-sentinel1:26379,redis-sentinel2:26379,redis-sentinel3:26379
       REDIS_MASTER_NAME: store-cache
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
-      APPLICATION_NODE: app1
     restart: unless-stopped
     depends_on:
       catalog-init:
@@ -212,7 +214,6 @@ services:
     build: ./application
     environment:
       <<: *application-environment
-      APPLICATION_NODE: app2
     restart: unless-stopped
     depends_on:
       catalog-init:
@@ -225,7 +226,6 @@ services:
     build: ./application
     environment:
       <<: *application-environment
-      APPLICATION_NODE: app3
     restart: unless-stopped
     depends_on:
       catalog-init:

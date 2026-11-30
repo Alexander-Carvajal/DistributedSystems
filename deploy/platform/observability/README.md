@@ -22,7 +22,7 @@ docker build --build-arg SITE=site1 -t store-web-site1:phase6.1 .\web
 k3d image import store-web-site1:phase6.1 --cluster distributed-lab
 ```
 
-La instrumentación del navegador captura la carga inicial y las llamadas `fetch`. Nginx exporta spans del proxy al gateway OTLP y sirve el endpoint HTTP del navegador en `/v1/traces`. Grafana incluye tableros RED del API y salud del clúster, además de alertas de latencia p95 y consumo rápido o sostenido del presupuesto de error. Las alertas se consultan en Grafana; todavía no tienen un receptor externo de notificaciones.
+La instrumentación del navegador captura la carga inicial y las llamadas `fetch`. Nginx exporta spans del proxy y recibe los spans del navegador en `/v1/traces`. El API y el worker exportan spans HTTP, de base de datos y de RabbitMQ al gateway OTLP con propagación de contexto W3C; Tempo almacena las trazas. Grafana incluye tableros RED del API y salud del clúster, además de alertas de latencia p95 y consumo rápido o sostenido del presupuesto de error. La guía [operativa](../../../docs/observability-operations.md) explica cómo buscar trazas. Las alertas se consultan en Grafana; todavía no tienen un receptor externo de notificaciones.
 
 El tablero RED muestra la tasa de aciertos y fallos de Redis mediante el contador `store_catalog_cache_requests_total`. El tablero de colas obtiene profundidad y mensajes sin confirmar del endpoint Prometheus de RabbitMQ; sus alertas de backlog y DLQ se provisionan con la fase 3. El tablero de MariaDB Galera muestra tamaño del clúster, preparación y sincronización por nodo, disponibilidad del scrape y cola de recepción. El operador crea el exporter; el Collector lo sondea por cada pod.
 

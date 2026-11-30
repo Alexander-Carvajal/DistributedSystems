@@ -10,9 +10,11 @@ El API expone una sola consulta cacheada: `GET /products/cheapest`. Su contrato 
 | `CATALOG_CACHE_TTL_SECONDS` | `60` | Vigencia de la lista de los diez productos más baratos. |
 | `CATALOG_CACHE_REFRESH_LOCK_TTL_SECONDS` | `30` | Caducidad de la exclusión mutua si no llega a retirarla el worker. |
 
-En un cache miss, el API intenta crear `<CATALOG_CACHE_KEY>:refresh-lock` con `SET NX EX`. Solo quien adquiere el lock publica `catalog.refresh`; el worker consulta MariaDB una vez, actualiza la clave compartida con el TTL y retira el lock. Las demás solicitudes esperan hasta tres segundos por el resultado y responden `503` si todavía no está disponible. El lock expira a los 30 segundos para evitar que una falla del worker lo deje permanente.
+En un cache miss, el API intenta crear `<CATALOG_CACHE_KEY>:refresh-lock` con `SET NX EX`. Solo quien adquiere el lock consulta MariaDB y llena la caché; las demás solicitudes esperan hasta tres segundos por ese resultado, en vez de consultar Galera en paralelo. Si el resultado no llega a tiempo, responden `503` para evitar una estampida contra la base. La liberación del lock comprueba su token para no borrar el lock de una solicitud nueva. El lock expira a los 30 segundos si el proceso que lo obtuvo deja de responder.
 
-Cuando cambian datos de catálogo, el llamador debe emitir `POST /cache/clear`. El API publica `catalog.changed` y el worker elimina únicamente la clave del catálogo y su lock. No se usa `FLUSHDB` ni `FLUSHALL`. Esta ruta está diseñada para invalidar el cache de productos; no es una API para borrar datos persistentes.
+Antes de escribir, el API compara una generación de caché que cambia con cada invalidación. La comprobación, el guardado del valor y la liberación del lock ocurren en un script Lua atómico. Así, una consulta iniciada antes de `POST /cache/clear` no puede volver a guardar un resultado obsoleto después de la invalidación.
+
+Cuando cambian datos de catálogo, el llamador debe emitir `POST /cache/clear` después de confirmar la escritura. El API incrementa la generación y elimina únicamente la clave del catálogo y su lock; responde una vez aplicada la invalidación. No depende de RabbitMQ para borrar la caché y no usa `FLUSHDB` ni `FLUSHALL`. El worker conserva el mismo mecanismo para eventos `catalog.changed` producidos por otros procesos.
 
 Si Redis/Sentinel no está disponible, el API consulta MariaDB directamente y devuelve los productos sin intentar escribir en el cache. La configuración de Redis mantiene apagada la persistencia porque los valores son reconstruibles.
 
@@ -42,10 +44,9 @@ El ConfigMap y los Deployment consumen estas variables mediante `envFrom`; el pr
 ## Verificación funcional posterior al despliegue
 
 1. Comprueba que `store-api` y `store-worker` estén `Ready` y que el worker indique que se conectó a RabbitMQ.
-2. Llama `GET /products/cheapest` dos veces. La primera solicitud puede esperar al evento `catalog.refresh`; la siguiente debe reutilizar el resultado del cache durante 60 segundos.
+2. Llama `GET /products/cheapest` dos veces. La primera solicitud carga MariaDB bajo el lock distribuido; la siguiente debe reutilizar el resultado del cache durante 60 segundos.
 3. Comprueba que `GET /products/cheapest` produzca eventos `hit`/`miss` en el contador `store_catalog_cache_requests_total` y que Grafana muestre la tasa de aciertos después de que haya solicitudes.
-4. Tras una actualización de catálogo, ejecuta `POST /cache/clear`; la siguiente lectura debe refrescar la lista y el worker debe borrar solo la clave configurada y el lock.
+4. Tras una actualización de catálogo, ejecuta `POST /cache/clear`; la siguiente lectura debe refrescar la lista. El endpoint solo puede borrar la clave del catálogo y su lock.
 5. Si Redis está caído, `/products/cheapest` debe consultar MariaDB sin persistir el resultado en Redis. No simules la caída del broker o la base de datos en el clúster del curso para esta prueba.
 
 Las comprobaciones funcionales de estos pasos requieren una imagen actualizada del API y worker en k3d. Mientras la laptop tenga menos de 2.5 GiB de RAM libre, pospón el rebuild y el rollout; el código y la configuración se pueden revisar sin reiniciar los Pods.
-

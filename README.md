@@ -127,7 +127,7 @@ Endpoints principales:
 | GET | `/api/products/ST-001/reviews` | Lee reseñas de MongoDB |
 | POST | `/api/products/ST-001/reviews` | Agrega una reseña; ejemplo de JSON: `{"reviewer":"Taylor","rating":5,"comment":"Great bag."}` |
 
-El escaparate incluye un explorador de API y muestra una traza en la cabecera `X-Request-Trace`, con el balanceador, el nodo web, el nodo API y los almacenes de datos usados por cada solicitud.
+La ejecución histórica de Docker Compose incluía una cabecera `X-Request-Trace` con nombres de nodos y almacenes; era una cadena de diagnóstico, no una traza distribuida. Esa cabecera se retiró. La instrumentación OpenTelemetry y la consulta de trazas están disponibles en el despliegue K3s descrito en [la guía operativa](docs/observability-operations.md).
 
 Comandos útiles para revisar las bases:
 
@@ -156,13 +156,13 @@ Se corrieron pruebas funcionales, de carga breve, failover de Galera y Chaos Mon
 | Comprobación | Resultado |
 |---|---|
 | `GET /api/health` | HTTP 200; `status=ok`; caché disponible |
-| Balanceo web y API | En nueve solicitudes, la traza alternó `webnode1`–`webnode3` y `app1`–`app3` |
-| Balanceador de presentación | Las nueve trazas reportaron `presentation-lb-master`, que estaba saludable |
+| Balanceo web y API | En nueve solicitudes de aquella corrida, la cabecera de diagnóstico alternó `webnode1`–`webnode3` y `app1`–`app3` |
+| Balanceador de presentación | Las nueve respuestas reportaron `presentation-lb-master`, que estaba saludable |
 | Clúster Galera | `wsrep_cluster_size=3`; estado `Primary` |
 | Consistencia Galera | Se insertó una fila temporal por `galera1` y se leyó desde `galera2` y `galera3`; luego se eliminó la tabla de prueba |
 | Servicios | Web, API, MongoDB y Galera aparecieron saludables; Redis y Sentinel estuvieron operativos y la API reportó caché disponible |
 
-No se inspeccionó la interfaz de red para confirmar directamente la dirección VIP. La traza confirma qué balanceador atendió la solicitud, no quién poseía la VIP.
+No se inspeccionó la interfaz de red para confirmar directamente la dirección VIP. La cabecera de diagnóstico identificaba el balanceador que atendió la solicitud, no quién poseía la VIP.
 
 ### Carga y rendimiento
 
@@ -214,7 +214,7 @@ Nagios está publicado en el puerto 8088, pero la configuración existente no es
 - Durante la corrida registró `CRITICAL/DOWN` e `Invalid hostname` para esos nombres antiguos.
 - También reportó advertencias por hosts sin contactos o grupos de contactos configurados.
 
-Las trazas `X-Request-Trace`, logs de Chaos Monkey y reportes JMeter ayudaron a reconstruir el comportamiento, pero no se midieron formalmente MTTD, MTTR, consumo de CPU/memoria ni métricas centrales. No se implementó OpenTelemetry.
+En esa corrida, la cabecera `X-Request-Trace`, los logs de Chaos Monkey y los reportes JMeter ayudaron a reconstruir el comportamiento. Entonces no se midieron formalmente MTTD, MTTR ni métricas centrales; OpenTelemetry se incorporó después para el despliegue K3s.
 
 ### Incidencias iniciales y correcciones
 
@@ -241,7 +241,7 @@ Espera a que termine cada comando, en especial el apagado de Galera. No borres l
 - **Fallos no ejecutados:** balanceadores master y backup, API, MongoDB, Redis, dos fallas en una capa, caída completa del host, pérdida de red, presión de CPU/memoria/disco, latencia de dependencias y recuperación tras fallar toda la pila.
 - **Duración de carga:** faltan stress, spike, soak y cargas de 10–30 minutos. Las cifras medidas no predicen la capacidad de producción.
 - **Datos y operación:** el flujo de respaldo/restauración de K3s está implementado; faltan el respaldo de MongoDB, la restauración aislada y una copia externa por límites de RAM y falta de destino. MariaDB ya tiene dashboard y alerta de scrapes; Grafana tiene paneles y alertas locales. Siguen pendientes corregir Nagios, notificaciones externas y retención fuera de la laptop.
-- **Trazas:** la cabecera de traza es útil para la demostración, pero no sustituye trazas distribuidas con OpenTelemetry.
+- **Trazas:** K3s exporta trazas OpenTelemetry a Tempo. La demo independiente de Docker Compose sigue sin collector ni backend de telemetría; consulta `docs/observability-operations.md` para el flujo disponible.
 
 `resilience-lab/TEST-PLAN.md` describe los escenarios pendientes con más detalle. El documento de resultados enlazado arriba conserva el registro detallado de esa ejecución.
 

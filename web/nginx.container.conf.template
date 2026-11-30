@@ -38,8 +38,6 @@ server {
         proxy_read_timeout 10s;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Presentation-LB $http_x_presentation_lb;
-        proxy_set_header X-Web-Node $hostname;
     }
 
     location ~* \.(?:css|js|png|jpg|jpeg|svg|ico|woff2?)$ {
