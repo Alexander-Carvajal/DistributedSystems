@@ -127,7 +127,7 @@ Endpoints principales:
 | GET | `/api/products/ST-001/reviews` | Lee reseñas de MongoDB |
 | POST | `/api/products/ST-001/reviews` | Agrega una reseña; ejemplo de JSON: `{"reviewer":"Taylor","rating":5,"comment":"Great bag."}` |
 
-El escaparate incluye un explorador de API y muestra una traza en la cabecera `X-Request-Trace`, con el balanceador, el nodo web, el nodo API y los almacenes de datos usados por cada solicitud.
+La ejecución histórica de Docker Compose incluía una cabecera `X-Request-Trace` con nombres de nodos y almacenes; era una cadena de diagnóstico, no una traza distribuida. Esa cabecera se retiró. La instrumentación OpenTelemetry y la consulta de trazas están disponibles en el despliegue K3s descrito en [la guía operativa](docs/observability-operations.md).
 
 Comandos útiles para revisar las bases:
 
@@ -156,13 +156,13 @@ Se corrieron pruebas funcionales, de carga breve, failover de Galera y Chaos Mon
 | Comprobación | Resultado |
 |---|---|
 | `GET /api/health` | HTTP 200; `status=ok`; caché disponible |
-| Balanceo web y API | En nueve solicitudes, la traza alternó `webnode1`–`webnode3` y `app1`–`app3` |
-| Balanceador de presentación | Las nueve trazas reportaron `presentation-lb-master`, que estaba saludable |
+| Balanceo web y API | En nueve solicitudes de aquella corrida, la cabecera de diagnóstico alternó `webnode1`–`webnode3` y `app1`–`app3` |
+| Balanceador de presentación | Las nueve respuestas reportaron `presentation-lb-master`, que estaba saludable |
 | Clúster Galera | `wsrep_cluster_size=3`; estado `Primary` |
 | Consistencia Galera | Se insertó una fila temporal por `galera1` y se leyó desde `galera2` y `galera3`; luego se eliminó la tabla de prueba |
 | Servicios | Web, API, MongoDB y Galera aparecieron saludables; Redis y Sentinel estuvieron operativos y la API reportó caché disponible |
 
-No se inspeccionó la interfaz de red para confirmar directamente la dirección VIP. La traza confirma qué balanceador atendió la solicitud, no quién poseía la VIP.
+No se inspeccionó la interfaz de red para confirmar directamente la dirección VIP. La cabecera de diagnóstico identificaba el balanceador que atendió la solicitud, no quién poseía la VIP.
 
 ### Carga y rendimiento
 
@@ -208,13 +208,15 @@ Chaos Monkey registró 29 sondas: 28 exitosas y una fallida, equivalente a 96.55
 
 ### Nagios y observabilidad
 
-Nagios está publicado en el puerto 8088. Su configuración ahora coincide con los servicios de Compose:
+Nagios está publicado en el puerto 8088 y su configuración ahora coincide con los servicios de Compose:
 
 - Revisa cada nodo `mongodb1`–`mongodb3`, `redis-primary`, `redis-replica`, los tres Sentinel y `database-proxy`.
 - Usa `/readyz` para comprobar la preparación de cada nodo API; el resto de sondeos valida puertos TCP o HTTP.
-- Las comprobaciones de Nagios aparecen en su interfaz. El envío de notificaciones desde Nagios aún requiere definir un receptor de correo o webhook.
+- Las comprobaciones de Nagios aparecen en su interfaz; Nagios todavía no tiene un receptor de notificaciones configurado.
 
-Las trazas `X-Request-Trace`, logs de Chaos Monkey y reportes JMeter ayudaron a reconstruir el comportamiento. El overlay K3s ahora usa OpenTelemetry para enviar logs, métricas y trazas a LGTM; consulta [el runbook](docs/observability-operations.md) para su estado y límites.
+En K3s, Grafana provisiona las alertas, el contacto HTTPS y la política agrupada desde Git. Para entregar notificaciones se deben definir `GRAFANA_ALERT_WEBHOOK_URL` y `GRAFANA_ALERT_WEBHOOK_TOKEN` en el `.env` local y ejecutar `scripts/setup-phase6-secrets.ps1` antes de sincronizar Flux. El StatefulSet de LGTM requiere ese Secret; si falta, Grafana no inicia.
+
+La demo de Docker Compose conserva sus resultados históricos de Nagios y carga. K3s usa OpenTelemetry para enviar logs, métricas y trazas a LGTM; consulta [el runbook](docs/observability-operations.md) para el estado y los límites.
 
 ### Incidencias iniciales y correcciones
 
@@ -240,8 +242,8 @@ Espera a que termine cada comando, en especial el apagado de Galera. No borres l
 - **Chaos Monkey:** se probó únicamente el grupo `web`. Los mapeos actuales `redis` y `mongodb` del script de Chaos Monkey apuntan a nombres antiguos y no corresponden a los servicios definidos en Compose; no usar esos grupos como evidencia hasta corregir el mapeo.
 - **Fallos no ejecutados:** balanceadores master y backup, API, MongoDB, Redis, dos fallas en una capa, caída completa del host, pérdida de red, presión de CPU/memoria/disco, latencia de dependencias y recuperación tras fallar toda la pila.
 - **Duración de carga:** faltan stress, spike, soak y cargas de 10–30 minutos. Las cifras medidas no predicen la capacidad de producción.
-- **Datos y operación:** el flujo de respaldo/restauración de K3s está implementado; faltan el respaldo de MongoDB, la restauración aislada y una copia externa por límites de RAM y falta de destino. Grafana tiene alertas agrupadas y un contacto webhook provisionado; el envío real requiere el endpoint/token local y una prueba. Las señales tienen retención acotada en la laptop, pero falta copia externa y alerta de capacidad del PVC. Nagios tiene destinos corregidos; falta configurar un canal de notificación propio.
-- **Trazas:** la cabecera de traza es útil para la demostración, pero no sustituye trazas distribuidas con OpenTelemetry.
+- **Datos y operación:** el flujo de respaldo/restauración de K3s está implementado; faltan el respaldo de MongoDB, la restauración aislada y una copia externa por límites de RAM y falta de destino. MariaDB tiene dashboard y alerta de scrapes. Grafana limita la retención local a 7 días (Prometheus también a 2 GiB); la entrega por webhook requiere configurar el Secret local y probarla. Siguen pendientes un respaldo externo de señales, alerta de capacidad del PVC y receptor de notificaciones para Nagios.
+- **Trazas:** K3s exporta trazas OpenTelemetry a Tempo. La demo independiente de Docker Compose sigue sin collector ni backend de telemetría; consulta `docs/observability-operations.md` para el flujo disponible.
 
 `resilience-lab/TEST-PLAN.md` describe los escenarios pendientes con más detalle. El documento de resultados enlazado arriba conserva el registro detallado de esa ejecución.
 

@@ -4,7 +4,7 @@
 
 La observabilidad del laboratorio usa el stack `grafana/otel-lgtm` en el namespace `observability`. Incluye Grafana, Prometheus, Loki, Tempo y dos OpenTelemetry Collectors. Flux administra los manifiestos desde `deploy/platform/observability`.
 
-La laptop tiene un solo nodo K3s. El PVC de LGTM es de 10 GiB y usa `local-path`, por lo que los datos no sobreviven a la pérdida del equipo. Las alertas de Grafana se envían al webhook HTTPS definido localmente en `.env`; su URL y token se aplican al clúster con `scripts/setup-phase6-secrets.ps1` y no se guardan en Git. La política agrupa por alerta, servicio y severidad, espera 30 segundos antes del primer envío, agrupa cambios durante 5 minutos y repite cada 4 horas. El Collector obtiene métricas del nodo Linux de k3d, no sustituye una medición directa de la memoria física de Windows.
+La laptop tiene un solo nodo K3s. El PVC de LGTM es de 10 GiB y usa `local-path`, por lo que los datos no sobreviven a la pérdida del equipo. Las alertas de Grafana se envían al webhook HTTPS definido localmente en `.env`; su URL y token se aplican al clúster con `scripts/setup-phase6-secrets.ps1` y no se guardan en Git. El Pod LGTM requiere ese Secret para arrancar; si no existe, Grafana no estará disponible hasta provisionarlo. La política agrupa por alerta, servicio y severidad, espera 30 segundos antes del primer envío, agrupa cambios durante 5 minutos y repite cada 4 horas. El Collector obtiene métricas del nodo Linux de k3d, no sustituye una medición directa de la memoria física de Windows.
 
 ## Acceso
 
@@ -34,6 +34,17 @@ Resultado esperado:
 
 En **Grafana → Explore → Prometheus**, consulta `up{job="observability/mariadb-galera"}`. Deben aparecer tres series con valor `1`. `up{job="observability/rabbitmq-queues"}` debe mostrar valor `1`. Las métricas de MariaDB usan el job `observability/mariadb-galera`.
 
+## Buscar y seguir trazas
+
+1. En Grafana abre **Explore** y elige **Tempo**. Ajusta el intervalo de tiempo al momento de la solicitud.
+2. Filtra por `service.name`: `store-web`, `store-api` o `store-worker`. Abre una traza reciente para ver su cascada y duración por span.
+3. Para generar una solicitud desde el navegador, abre la página del catálogo. La carga inicial crea spans de documento y `fetch`; las llamadas atraviesan Nginx y llegan al API. Las operaciones del API pueden añadir spans de MariaDB, MongoDB y Redis según la ruta y el resultado de caché.
+4. Para observar el salto asíncrono, usa **Clear Redis catalog cache** en la página. El API publica `catalog.changed` y el worker procesa el evento; busca los spans de publicación y consumo en el intervalo correspondiente.
+
+El navegador y Nginx propagan contexto W3C en las solicitudes HTTP. El API y el worker usan la instrumentación automática de Node.js para HTTP, clientes de base de datos y `amqplib` (RabbitMQ); el contexto de publicación/consumo se transporta en los metadatos del mensaje. Los spans se exportan por OTLP al gateway y luego a Tempo. El header sintético `X-Request-Trace` ya no se emite: consulta el identificador de traza de OpenTelemetry en Grafana.
+
+Esta ruta instrumentada corresponde al despliegue K3s. Docker Compose no inicia Collector ni backend de trazas, así que esa demo local no produce spans para Tempo.
+
 ## Alertas y respuesta
 
 | Alerta | Revisión inicial |
@@ -45,7 +56,7 @@ En **Grafana → Explore → Prometheus**, consulta `up{job="observability/maria
 | `RabbitMQ metrics scrape unavailable` | Revisa `store-queue` y el endpoint `store-queue:15692`; consulta los logs del Pod agente. Mientras esté activa, los gráficos de colas pueden estar incompletos. |
 | `MariaDB Galera metrics scrape incomplete` | Revisa que los tres Pods MariaDB estén listos y el Service `store-mariadb-metrics` alcance al exporter. No interpretes un scrape parcial como clúster sano. |
 
-Las alertas provisionadas usan el contacto `store-alert-webhook`. Para comprobar el destino, abre **Alerting → Contact points** y envía una prueba controlada desde Grafana. El webhook recibe un JSON con el estado y las etiquetas/anotaciones de cada alerta; conserva tanto las notificaciones `firing` como `resolved`.
+Las alertas provisionadas usan el contacto `store-alert-webhook`. Tras crear `grafana-alerting-webhook` con el script, abre **Alerting → Contact points** y envía una prueba controlada desde Grafana. El webhook recibe un JSON con el estado y las etiquetas/anotaciones de cada alerta; conserva tanto las notificaciones `firing` como `resolved`.
 
 Si actualizas la URL o el token en `.env`, vuelve a ejecutar `scripts/setup-phase6-secrets.ps1`. En un clúster ya sincronizado, las variables de entorno del Pod no cambian hasta recrearlo; comprueba primero la memoria disponible según la sección de abajo y entonces aplica `kubectl --kubeconfig .tools/kubeconfig rollout restart statefulset/otel-lgtm -n observability`.
 
@@ -66,11 +77,13 @@ En la última comprobación del laboratorio, Windows tenía **1.76 GiB de RAM f�
 
 Para liberar recursos cuando no necesites el laboratorio, detén el clúster completo con `k3d cluster stop distributed-lab`; al reanudarlo, repite el chequeo de salud de esta guía. Esto detiene también las aplicaciones y los exporters hasta que K3s vuelva a iniciar.
 
-## Estado verificado — 2026-11-28
+## Estado verificado — 2026-11-29
 
-- `store-observability`: `Ready=True`, revisión `main@ec2a003cbad6917b32386ce0310d5fa2e01e6c81`.
-- LGTM, agente y gateway: `1/1 Ready`; PVC de LGTM: `Bound`, 10 GiB.
-- En Prometheus estaban presentes las métricas de CPU, memoria, estado de Pods, `traces_span_metrics_calls_total`, `rabbitmq_detailed_queue_info` y las métricas de Galera.
-- Las consultas originales del dashboard para `system_cpu_utilization`, `system_memory_usage`, `system_memory_limit` y `up{job="mariadb-galera"}` no coincidían con las series activas. Se corrigieron en la propuesta local; necesitan publicarse y reconciliarse desde `main` antes de aparecer en Grafana.
+- `store-observability`: `Ready=True`, revisión `main@sha1:7fc0867ee3e91dce147ac20c7183913e2adaf5a3`.
+- LGTM, agente y gateway: `1/1 Ready`; PVC de LGTM `Bound`.
+- En Prometheus, `up{job="observability/mariadb-galera"}` devolvió tres series con valor `1`; `up{job="observability/rabbitmq-queues"}` devolvió una serie con valor `1`.
+- Las expresiones nuevas de CPU, memoria y conteo de Pods se ejecutaron sin error y devolvieron series. La expresión de uso de memoria devolvió 44.7% para el nodo k3d durante la consulta.
+- Las consultas corregidas de backlog de RabbitMQ devolvieron las seis colas esperadas con cero mensajes listos; la consulta de DLQ devolvió cero.
+- `kubectl kustomize deploy/platform/observability` y `git diff --check` finalizaron correctamente.
+- Las consultas validan las métricas y expresiones corregidas contra Prometheus. El contenido versionado de dashboards y alertas coincide con `main`, y Flux reporta esa misma revisión aplicada. La carga de reglas en Grafana no se comprobó desde su interfaz; se verificaron las expresiones PromQL contra Prometheus.
 - El contador de caché no tenía muestras en la consulta realizada; se documenta como dependiente del tráfico al endpoint.
-
