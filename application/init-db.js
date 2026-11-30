@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import mysql from "mysql2/promise";
 import { createMongoClient } from "./db-clients.js";
+import { runMariaDbMigrations, runMongoDbMigrations } from "./migration-runner.js";
 
 const required = (name) => {
   const value = process.env[name];
@@ -36,18 +37,19 @@ const connection = await connectToMariaDb();
 const mongo = createMongoClient();
 
 try {
-  const schema = await readFile(new URL("./database/catalog.sql", import.meta.url), "utf8");
-  await connection.query(schema);
-  console.log("Product catalog schema initialized");
+  await runMariaDbMigrations(connection);
+  const catalogSeed = await readFile(new URL("./database/catalog-seed.sql", import.meta.url), "utf8");
+  await connection.query(catalogSeed);
+  console.log("Product catalog seed data initialized");
 } finally {
   await connection.end();
 }
 
 try {
   await mongo.connect();
-  const reviews = mongo.db(required("MONGO_DB")).collection("product_reviews");
-  await reviews.createIndex({ sku: 1, createdAt: -1 });
-  await reviews.createIndex({ idempotencyKey: 1 }, { unique: true, sparse: true });
+  const database = mongo.db(required("MONGO_DB"));
+  await runMongoDbMigrations(database);
+  const reviews = database.collection("product_reviews");
   await reviews.updateOne(
     { sampleId: "sample-st-001" },
     {
@@ -76,7 +78,6 @@ try {
     },
     { upsert: true },
   );
-  await reviews.createIndex({ sampleId: 1 }, { unique: true, sparse: true });
   console.log("Product reviews initialized in MongoDB");
 } finally {
   await mongo.close();

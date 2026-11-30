@@ -4,3 +4,7 @@ resources:
   - ../../../base/api-config
   - ../../../base/catalog-init
   - api-credentials.sops.yaml
+images:
+  - name: store-api
+    newName: store-api
+    newTag: phase4

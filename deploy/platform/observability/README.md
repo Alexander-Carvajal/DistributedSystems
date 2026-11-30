@@ -8,13 +8,14 @@ Grafana está disponible en `http://grafana.localhost:8081`. Antes de sincroniza
 .\scripts\setup-phase6-secrets.ps1
 ```
 
-El StatefulSet de LGTM consume el Secret `grafana-alerting-webhook` como requisito de arranque. Sin él, el Pod no inicia; en un clúster existente, configura primero los valores y ejecuta el script antes de reconciliar.
+El StatefulSet de LGTM consume el Secret `grafana-alerting-webhook` como requisito de arranque. Sin él, el Pod no inicia; configura los valores locales y ejecuta el script antes de reconciliar.
 
-La imagen local del API es `store-api:phase3` con `imagePullPolicy: Never`. Antes de fusionar este cambio en la laptop, constrúyela e impórtala al clúster:
+La API local usa `store-api:phase3` y el Job de migraciones usa `store-api:phase4`; ambas usan `imagePullPolicy: Never`. Antes de sincronizar los cambios en la laptop, constrúyelas e impórtalas al clúster:
+
 
 ```powershell
-docker build -t store-api:phase3 .\application
-k3d image import store-api:phase3 --cluster distributed-lab
+docker build -t store-api:phase3 -t store-api:phase4 .\application
+k3d image import store-api:phase3 store-api:phase4 --cluster distributed-lab
 ```
 
 El overlay usa la imagen web `store-web-site1:phase6.1`; constrúyela e impórtala también:

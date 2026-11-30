@@ -24,8 +24,8 @@ Invoke-RestMethod -Method Post -Uri http://localhost:8081/api/products/ST-001/re
 For the local cluster, build and import both images before Flux reconciles the dev overlays:
 
 ```powershell
-docker build -t store-api:phase3 .\application
-k3d image import store-api:phase3 --cluster distributed-lab
+docker build -t store-api:phase3 -t store-api:phase4 .\application
+k3d image import store-api:phase3 store-api:phase4 --cluster distributed-lab
 docker build -t store-worker:phase3 .\worker
 k3d image import store-worker:phase3 --cluster distributed-lab
 ```

@@ -43,8 +43,8 @@ Tras crear el clúster y las namespaces de la fase 1:
 ```powershell
 $env:KUBECONFIG = (Resolve-Path .tools/kubeconfig).Path
 docker build -t store-web-site1:phase2 --build-arg SITE=site1 ./web
-docker build -t store-api:phase2 ./application
-.\.tools\k3d.exe image import store-web-site1:phase2 store-api:phase2 --cluster distributed-lab --mode direct
+docker build -t store-api:phase2 -t store-api:phase4 ./application
+.\.tools\k3d.exe image import store-web-site1:phase2 store-api:phase2 store-api:phase4 --cluster distributed-lab --mode direct
 ./scripts/setup-phase2-secrets.ps1
 
 kubectl apply -k deploy/platform/cert-manager
@@ -60,7 +60,7 @@ kubectl rollout status statefulset/store-mongodb -n store-data --timeout=40m
 kubectl rollout status statefulset/store-redis -n store-data --timeout=20m
 kubectl rollout status statefulset/store-redis-sentinel -n store-data --timeout=20m
 kubectl apply -k deploy/overlays/dev/catalog-init
-kubectl wait job/store-catalog-init -n store-application --for=condition=Complete --timeout=10m
+kubectl wait job/store-catalog-init-v4 -n store-application --for=condition=Complete --timeout=10m
 kubectl apply -k deploy/overlays/dev/api
 kubectl apply -k deploy/overlays/dev/web
 kubectl rollout status deployment/store-api -n store-application --timeout=10m

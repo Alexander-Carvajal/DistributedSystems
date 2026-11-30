@@ -48,7 +48,7 @@ El trabajo cubre los puntos 2.1, 2.2, 2.3 y todo el punto 3 de `ToDo.md`.
 - Tres instancias forman el replica set autenticado `store-rs`.
 - La comunicación interna del replica set usa un keyfile.
 - `mongo-init` configura el replica set y crea un usuario de aplicación con permisos `readWrite` limitados a la base de datos de reseñas.
-- La inicialización crea el índice e inserta reseñas de ejemplo de forma idempotente.
+- El esquema y los índices se administran con [migraciones versionadas](docs/database-migrations.md); las reseñas de ejemplo siguen siendo idempotentes.
 - La API se conecta a los tres miembros como semillas y el driver sigue al primario elegido por MongoDB.
 
 La replicación está dentro de un solo host; una réplica no protege contra la pérdida de la laptop. No se han documentado ni probado respaldos y restauraciones de MongoDB.
@@ -252,6 +252,7 @@ Espera a que termine cada comando, en especial el apagado de Galera. No borres l
 - [Plan de pruebas](resilience-lab/TEST-PLAN.md)
 - [Resultados detallados de pruebas del 24 de octubre de 2026](resilience-lab/TEST-RESULTS-2026-10-24.md)
 - [Plan de respaldo y restauración de K3s](docs/phase-8-backup-restore.md)
+- [Migraciones de base de datos](docs/database-migrations.md)
 - [Crear respaldos cifrados del laboratorio](scripts/backup-phase8.ps1)
 - [Ensayar restauración aislada de MariaDB](scripts/restore-phase8-mariadb.ps1)
 - [Pendientes de arquitectura](ToDo.md)

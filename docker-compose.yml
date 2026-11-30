@@ -238,8 +238,6 @@ services:
     build: ./application
     command: ["node", "init-db.js"]
     environment: *application-environment
-    volumes:
-      - ./application/database/catalog.sql:/app/database/catalog.sql:ro
     restart: "no"
     depends_on:
       database-proxy:

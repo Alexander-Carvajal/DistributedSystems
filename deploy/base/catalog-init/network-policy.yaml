@@ -6,7 +6,7 @@ metadata:
 spec:
   podSelector:
     matchLabels:
-      batch.kubernetes.io/job-name: store-catalog-init-v3
+      batch.kubernetes.io/job-name: store-catalog-init-v4
   policyTypes: [Ingress, Egress]
   egress:
     - to:

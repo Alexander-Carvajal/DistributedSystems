@@ -17,7 +17,7 @@ spec:
   healthChecks:
     - apiVersion: batch/v1
       kind: Job
-      name: store-catalog-init-v3
+      name: store-catalog-init-v4
       namespace: store-application
   timeout: 10m
   sourceRef:
