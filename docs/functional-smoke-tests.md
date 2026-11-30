@@ -25,7 +25,7 @@ La imagen desplegada del API es `store-api:sha-5ec67fd22f1e47a0d620237c7546704ff
 
 El 503 indica que la imagen activa no encontró un resultado de caché antes de vencer su espera. MariaDB contenía productos, Redis respondía y, al inspeccionar después, no había clave ni lock. Con esa evidencia no se pudo determinar la causa exacta ni demostrar un `cache hit`; la lectura de catálogo queda pendiente de revalidación.
 
-La diferencia en la respuesta de `POST /cache/clear` confirma que la imagen activa usa un contrato anterior al que está en `main`. La prueba encoló el evento correspondiente, y las métricas de RabbitMQ confirmaron que no quedó pendiente en las colas consultadas. No se escribieron productos ni reseñas en las bases de datos.
+La diferencia en la respuesta de `POST /cache/clear` confirma que la imagen activa usa un contrato anterior al que está en `main`. La prueba encoló el evento correspondiente, y `rabbitmqctl list_queues` mostró cero mensajes listos y cero sin confirmar en las colas consultadas. No se escribieron productos ni reseñas en las bases de datos.
 
 La ejecución previa del Job de migraciones `store-catalog-init-v4` terminó correctamente en K3s y aplicó las migraciones iniciales de MariaDB y MongoDB; el detalle está en [Validación en K3s de las migraciones](database-migrations.md#validación-en-k3s).
 
