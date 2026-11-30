@@ -24,8 +24,10 @@ improvements in order.
   update the API client to discover the current primary.
 - [x] Decide that Redis is a disposable cache. Disable RDB/AOF persistence and
   bypass the cache when Redis is unavailable.
-- [ ] Add monitoring and backup/restore plans for MariaDB.
-- [ ] Test database restore procedures regularly.
+- [ ] Implement and validate the K3s backup/restore plan documented in
+  `docs/phase-8-backup-restore.md`; run its MariaDB drill, then add MongoDB
+  restore validation and decide whether RabbitMQ messages need recovery.
+- [x] Add MariaDB monitoring and alerting. The Galera dashboard and exporter scrape alert are documented in `docs/observability-operations.md`.
 
 ## 3. Make database routing cluster-aware
 
@@ -39,11 +41,10 @@ improvements in order.
 
 ## 4. Improve cache behavior
 
-- [ ] Define cache keys and TTLs for each cached query.
-- [ ] Invalidate affected cache entries when catalog data changes.
-- [ ] Add cache-stampede protection so concurrent cache misses do not all query
-  MariaDB.
-- [ ] Keep the cache-clear API scoped to the intended application cache keys.
+- [x] Define cache keys and TTLs for each cached query; the lab currently caches `/products/cheapest` using shared ConfigMap settings.
+- [x] Invalidate the catalog cache key and refresh lock when `catalog.changed` is processed.
+- [x] Add Redis `SET NX EX` refresh locking so concurrent misses queue one MariaDB refresh.
+- [x] Keep cache clearing scoped to the catalog cache key and refresh lock; no Redis-wide flush is used.
 
 ## 5. Add production observability
 
@@ -66,7 +67,8 @@ improvements in order.
 - [ ] Add TLS at the public ingress.
 - [ ] Add API authentication and rate limiting where appropriate.
 - [ ] Adopt database migrations.
-- [ ] Document operational and recovery procedures.
+- [x] Enable K3s metadata audit logging with bounded local rotation; external forwarding to Wazuh remains pending.
+- [x] Document operational and recovery procedures in `docs/observability-operations.md`, `docs/cache-database-operations.md`, and `docs/phase-8-backup-restore.md`; the MongoDB and isolated restore drills are still pending.
 
 ## Suggested implementation order
 

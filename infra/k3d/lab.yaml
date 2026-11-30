@@ -5,6 +5,17 @@ metadata:
 servers: 1
 agents: 0
 image: rancher/k3s:v1.35.10-k3s1
+files:
+  - description: K3s API audit policy
+    source: infra/k3d/audit-policy.yaml
+    destination: /var/lib/rancher/k3s/server/audit.yaml
+    nodeFilters:
+      - server:*
+  - description: K3s API audit arguments
+    source: infra/k3d/k3s-audit.yaml
+    destination: /etc/rancher/k3s/config.yaml.d/99-audit.yaml
+    nodeFilters:
+      - server:*
 kubeAPI:
   host: 127.0.0.1
   hostIP: 127.0.0.1
@@ -17,3 +28,4 @@ options:
   kubeconfig:
     updateDefaultKubeconfig: false
     switchCurrentContext: false
+

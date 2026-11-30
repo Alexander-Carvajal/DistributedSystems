@@ -9,6 +9,9 @@ data:
   DB_PORT: "3306"
   DB_ROUTER_NAME: store-mariadb
   DB_POOL_LIMIT: "5"
+  CATALOG_CACHE_KEY: store:products:cheapest:v1
+  CATALOG_CACHE_TTL_SECONDS: "60"
+  CATALOG_CACHE_REFRESH_LOCK_TTL_SECONDS: "30"
   DB_NAME: store
   DB_USER: store_app
   MONGO_HOSTS: store-mongodb-0.store-mongodb-svc.store-data.svc.cluster.local:27017
@@ -18,3 +21,4 @@ data:
   MONGO_USER: store_app
   REDIS_SENTINELS: store-redis-sentinel.store-data.svc.cluster.local:26379
   REDIS_MASTER_NAME: store-cache
+

@@ -22,7 +22,7 @@ data:
                 model:
                   datasource: { type: prometheus, uid: prometheus }
                   editorMode: code
-                  expr: max(rabbitmq_detailed_queue_messages_ready{queue=~"reviews\\.created|catalog\\.(refresh|changed)"})
+                  expr: max by (queue) (rabbitmq_detailed_queue_messages_ready{queue=~"reviews\\.(created|retry)|catalog\\.(refresh|changed)(\\.retry)?"}) or on (queue) (max by (queue) (rabbitmq_detailed_queue_info{queue=~"reviews\\.(created|retry)|catalog\\.(refresh|changed)(\\.retry)?"}) * 0)
                   instant: true
                   intervalMs: 1000
                   maxDataPoints: 43200
@@ -73,7 +73,7 @@ data:
                 model:
                   datasource: { type: prometheus, uid: prometheus }
                   editorMode: code
-                  expr: sum(rabbitmq_detailed_queue_messages_ready{queue=~"reviews\\.dlq|catalog\\.dlq"})
+                  expr: sum(rabbitmq_detailed_queue_messages_ready{queue=~"reviews\\.dlq|catalog\\.dlq"}) or vector(0)
                   instant: true
                   intervalMs: 1000
                   maxDataPoints: 43200
@@ -114,3 +114,106 @@ data:
               description: Inspect the failed message payload and the worker error before replaying it.
             labels: { service: store-queue, severity: critical }
             isPaused: false
+          - uid: store-rabbitmq-scrape-unavailable
+            title: RabbitMQ metrics scrape unavailable
+            condition: C
+            data:
+              - refId: A
+                datasourceUid: prometheus
+                relativeTimeRange: { from: 300, to: 0 }
+                model:
+                  datasource: { type: prometheus, uid: prometheus }
+                  editorMode: code
+                  expr: min(up{job="observability/rabbitmq-queues"})
+                  instant: true
+                  intervalMs: 1000
+                  maxDataPoints: 43200
+                  range: false
+                  refId: A
+              - refId: B
+                datasourceUid: __expr__
+                relativeTimeRange: { from: 0, to: 0 }
+                model:
+                  datasource: { type: __expr__, uid: __expr__ }
+                  expression: A
+                  intervalMs: 1000
+                  maxDataPoints: 43200
+                  reducer: last
+                  refId: B
+                  type: reduce
+              - refId: C
+                datasourceUid: __expr__
+                relativeTimeRange: { from: 0, to: 0 }
+                model:
+                  conditions:
+                    - evaluator: { params: [1], type: lt }
+                      operator: { type: and }
+                      query: { params: [C] }
+                      reducer: { params: [], type: last }
+                      type: query
+                  datasource: { type: __expr__, uid: __expr__ }
+                  expression: B
+                  intervalMs: 1000
+                  maxDataPoints: 43200
+                  refId: C
+                  type: threshold
+            noDataState: Alerting
+            execErrState: Error
+            for: 2m
+            annotations:
+              summary: Prometheus stopped scraping RabbitMQ queue metrics.
+              description: Check the RabbitMQ endpoint at store-queue:15692 and the otel-agent logs before trusting queue backlog graphs.
+            labels: { service: store-queue, severity: critical, component: scrape }
+            isPaused: false
+          - uid: store-mariadb-scrapes-incomplete
+            title: MariaDB Galera metrics scrape incomplete
+            condition: C
+            data:
+              - refId: A
+                datasourceUid: prometheus
+                relativeTimeRange: { from: 300, to: 0 }
+                model:
+                  datasource: { type: prometheus, uid: prometheus }
+                  editorMode: code
+                  expr: sum(up{job="observability/mariadb-galera"})
+                  instant: true
+                  intervalMs: 1000
+                  maxDataPoints: 43200
+                  range: false
+                  refId: A
+              - refId: B
+                datasourceUid: __expr__
+                relativeTimeRange: { from: 0, to: 0 }
+                model:
+                  datasource: { type: __expr__, uid: __expr__ }
+                  expression: A
+                  intervalMs: 1000
+                  maxDataPoints: 43200
+                  reducer: last
+                  refId: B
+                  type: reduce
+              - refId: C
+                datasourceUid: __expr__
+                relativeTimeRange: { from: 0, to: 0 }
+                model:
+                  conditions:
+                    - evaluator: { params: [3], type: lt }
+                      operator: { type: and }
+                      query: { params: [C] }
+                      reducer: { params: [], type: last }
+                      type: query
+                  datasource: { type: __expr__, uid: __expr__ }
+                  expression: B
+                  intervalMs: 1000
+                  maxDataPoints: 43200
+                  refId: C
+                  type: threshold
+            noDataState: Alerting
+            execErrState: Error
+            for: 2m
+            annotations:
+              summary: Fewer than three MariaDB Galera exporter targets are being scraped.
+              description: Check the three MariaDB pods and the store-mariadb-metrics service before relying on the Galera dashboard.
+            labels: { service: mariadb, severity: critical, component: scrape }
+            isPaused: false
+
