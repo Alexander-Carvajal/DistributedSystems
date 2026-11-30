@@ -57,9 +57,12 @@ improvements in order.
   distributed traces and W3C context propagation.
 - [x] Document how to find and inspect traces in Grafana in
   `docs/observability-operations.md`.
-- [ ] Confirm a browser-to-API-to-worker trace appears in Tempo during the next
-  live K3s verification; this change was not deployed or exercised against the
-  running cluster.
+- [ ] Confirm a browser-to-API-to-worker trace appears in Tempo during live
+  K3s verification; the browser-generated root span remains unverified.
+  A controlled request through `store-web` on 2026-11-29 produced linked spans
+  for `store-web`, `store-api`, the RabbitMQ producer, the `store-worker`
+  consumer, and its Redis delete operation under one trace ID. This confirms
+  proxy-to-worker propagation, but does not confirm browser instrumentation.
 
   The telemetry path is the K3s deployment. Standalone Docker Compose remains a
   lightweight functional demo and does not start a collector or tracing backend.
