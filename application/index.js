@@ -62,6 +62,29 @@ const redis = new Redis({
 });
 redis.on("error", (error) => console.error("Redis cache unavailable:", error.message));
 
+const catalogCacheGenerationKey = `${catalogCacheKey}:generation`;
+const refreshCatalogCacheScript = [
+  'if redis.call("GET", KEYS[1]) ~= ARGV[1] then return 0 end',
+  'if (redis.call("GET", KEYS[2]) or "0") ~= ARGV[2] then redis.call("DEL", KEYS[1]); return -1 end',
+  'redis.call("SET", KEYS[3], ARGV[3], "EX", ARGV[4])',
+  'redis.call("DEL", KEYS[1])',
+  'return 1',
+].join("\n");
+const releaseCatalogCacheLockScript =
+  'if redis.call("GET", KEYS[1]) == ARGV[1] then return redis.call("DEL", KEYS[1]) else return 0 end';
+const invalidateCatalogCacheScript = [
+  'redis.call("INCR", KEYS[1])',
+  'return redis.call("DEL", KEYS[2], KEYS[3])',
+].join("\n");
+
+const releaseCatalogCacheLock = async (lockKey, lockToken) => {
+  try {
+    await redis.eval(releaseCatalogCacheLockScript, 1, lockKey, lockToken);
+  } catch (error) {
+    console.error("Catalog cache refresh lock release failed:", error.message);
+  }
+};
+
 class HttpError extends Error {
   constructor(statusCode, message, trace) {
     super(message);
@@ -184,32 +207,87 @@ const start = async () => {
           cacheRequests.add(1, { result: "miss" });
           trace[trace.length - 1] = "redis (cache miss)";
           const refreshLockKey = `${catalogCacheKey}:refresh-lock`;
+          const refreshLockToken = randomUUID();
+          let refreshStarted;
           try {
-            const refreshStarted = await redis.set(
+            refreshStarted = await redis.set(
               refreshLockKey,
-              "1",
+              refreshLockToken,
               "EX",
               catalogCacheRefreshLockTtlSeconds,
               "NX",
             );
-            if (refreshStarted === "OK") {
-              await publishEvent("catalog.refresh", { schemaVersion: 1, eventId: randomUUID() });
+          } catch (error) {
+            cacheAvailable = false;
+            await releaseCatalogCacheLock(refreshLockKey, refreshLockToken);
+            trace[trace.length - 1] = "redis unavailable (cache bypass)";
+            console.error("Cache refresh lock failed; querying Galera directly:", error.message);
+          }
+
+          if (cacheAvailable && refreshStarted === "OK") {
+            let generation;
+            try {
+              generation = (await redis.get(catalogCacheGenerationKey)) || "0";
+            } catch (error) {
+              cacheAvailable = false;
+              await releaseCatalogCacheLock(refreshLockKey, refreshLockToken);
+              trace[trace.length - 1] = "redis unavailable (cache bypass)";
+              console.error("Cache generation read failed; querying Galera directly:", error.message);
             }
+            if (cacheAvailable) {
+              trace.push(required("DB_ROUTER_NAME"));
+              try {
+                const [products] = await pool.execute(
+                  "SELECT id, sku, name, description, price FROM products ORDER BY price ASC, id ASC LIMIT 10",
+                );
+                try {
+                  const cachedResult = await redis.eval(
+                    refreshCatalogCacheScript,
+                    3,
+                    refreshLockKey,
+                    catalogCacheGenerationKey,
+                    catalogCacheKey,
+                    refreshLockToken,
+                    generation,
+                    JSON.stringify(products),
+                    catalogCacheTtlSeconds,
+                  );
+                  trace.push(
+                    cachedResult === 1
+                      ? `redis (cache write, TTL ${catalogCacheTtlSeconds}s)`
+                      : "redis (cache refresh superseded by invalidation)",
+                  );
+                } catch (error) {
+                  console.error("Cache write failed; returning database result:", error.message);
+                }
+                sendJson(response, 200, products, trace);
+                return;
+              } finally {
+                await releaseCatalogCacheLock(refreshLockKey, refreshLockToken);
+              }
+            }
+          }
+
+          if (cacheAvailable) {
             for (let attempt = 0; attempt < 30; attempt += 1) {
-              await new Promise((resolve) => setTimeout(resolve, 100));
-              cached = await redis.get(catalogCacheKey);
+              try {
+                cached = await redis.get(catalogCacheKey);
+              } catch (error) {
+                cacheAvailable = false;
+                trace[trace.length - 1] = "redis unavailable (cache bypass)";
+                console.error("Cache wait failed; querying Galera directly:", error.message);
+                break;
+              }
               if (cached) {
-                trace[trace.length - 1] = "redis (cache refreshed by worker)";
+                trace[trace.length - 1] = "redis (cache refreshed by another API request)";
                 sendJson(response, 200, JSON.parse(cached), trace);
                 return;
               }
+              await new Promise((resolve) => setTimeout(resolve, 100));
             }
-            throw new HttpError(503, "Catalog refresh is pending; retry shortly", trace);
-          } catch (error) {
-            if (error instanceof HttpError) throw error;
-            await redis.del(refreshLockKey).catch(() => {});
-            console.error("Catalog refresh could not be queued:", error.message);
-            throw new HttpError(503, "Catalog refresh is temporarily unavailable", trace);
+            if (cacheAvailable) {
+              throw new HttpError(503, "Catalog refresh is pending; retry shortly", trace);
+            }
           }
         }
         trace.push(required("DB_ROUTER_NAME"));
@@ -231,15 +309,22 @@ const start = async () => {
 
       if (request.method === "POST" && pathname === "/cache/clear") {
         try {
-          await publishEvent("catalog.changed", { schemaVersion: 1, eventId: randomUUID() });
-        } catch {
-          throw new HttpError(503, "Catalog cache invalidation could not be queued");
+          await redis.eval(
+            invalidateCatalogCacheScript,
+            3,
+            catalogCacheGenerationKey,
+            catalogCacheKey,
+            `${catalogCacheKey}:refresh-lock`,
+          );
+        } catch (error) {
+          console.error("Catalog cache invalidation failed:", error.message);
+          throw new HttpError(503, "Catalog cache invalidation is temporarily unavailable");
         }
         sendJson(
           response,
-          202,
-          { status: "queued", event: "catalog.changed" },
-          [...trace, "rabbitmq (catalog.changed)"],
+          200,
+          { status: "cleared" },
+          [...trace, "redis (catalog cache cleared)"],
         );
         return;
       }
@@ -352,4 +437,3 @@ start().catch((error) => {
   console.error("Application startup failed:", error);
   process.exitCode = 1;
 });
-

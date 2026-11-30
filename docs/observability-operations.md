@@ -61,11 +61,13 @@ En la última comprobación del laboratorio, Windows tenía **1.76 GiB de RAM f�
 
 Para liberar recursos cuando no necesites el laboratorio, detén el clúster completo con `k3d cluster stop distributed-lab`; al reanudarlo, repite el chequeo de salud de esta guía. Esto detiene también las aplicaciones y los exporters hasta que K3s vuelva a iniciar.
 
-## Estado verificado — 2026-11-28
+## Estado verificado — 2026-11-29
 
-- `store-observability`: `Ready=True`, revisión `main@ec2a003cbad6917b32386ce0310d5fa2e01e6c81`.
-- LGTM, agente y gateway: `1/1 Ready`; PVC de LGTM: `Bound`, 10 GiB.
-- En Prometheus estaban presentes las métricas de CPU, memoria, estado de Pods, `traces_span_metrics_calls_total`, `rabbitmq_detailed_queue_info` y las métricas de Galera.
-- Las consultas originales del dashboard para `system_cpu_utilization`, `system_memory_usage`, `system_memory_limit` y `up{job="mariadb-galera"}` no coincidían con las series activas. Se corrigieron en la propuesta local; necesitan publicarse y reconciliarse desde `main` antes de aparecer en Grafana.
+- `store-observability`: `Ready=True`, revisión `main@sha1:7fc0867ee3e91dce147ac20c7183913e2adaf5a3`.
+- LGTM, agente y gateway: `1/1 Ready`; PVC de LGTM `Bound`.
+- En Prometheus, `up{job="observability/mariadb-galera"}` devolvió tres series con valor `1`; `up{job="observability/rabbitmq-queues"}` devolvió una serie con valor `1`.
+- Las expresiones nuevas de CPU, memoria y conteo de Pods se ejecutaron sin error y devolvieron series. La expresión de uso de memoria devolvió 44.7% para el nodo k3d durante la consulta.
+- Las consultas corregidas de backlog de RabbitMQ devolvieron las seis colas esperadas con cero mensajes listos; la consulta de DLQ devolvió cero.
+- `kubectl kustomize deploy/platform/observability` y `git diff --check` finalizaron correctamente.
+- Las consultas validan las métricas y expresiones corregidas contra Prometheus. El contenido versionado de dashboards y alertas coincide con `main`, y Flux reporta esa misma revisión aplicada. La carga de reglas en Grafana no se comprobó desde su interfaz; se verificaron las expresiones PromQL contra Prometheus.
 - El contador de caché no tenía muestras en la consulta realizada; se documenta como dependiente del tráfico al endpoint.
-
