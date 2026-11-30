@@ -39,3 +39,9 @@ kubectl wait job/store-catalog-init-v4 -n store-application --for=condition=Comp
 ```
 
 La migración modifica únicamente las bases de datos a las que se conecta ese entorno; no copia datos entre Compose y K3s.
+
+## Validación en K3s
+
+En el clúster local `distributed-lab`, el 2026-11-29, el Job `store-catalog-init-v4` terminó correctamente después de importar `store-api:phase4` al nodo. Sus logs confirmaron la aplicación de `0001_create_products_table` en MariaDB y `0001_product_review_indexes` en MongoDB, además de la inicialización del catálogo y las reseñas de muestra. Flux reportó como exitosos `store-catalog-init` y `store-api`; los Pods de API y worker quedaron `Running` y listos.
+
+La primera reconciliación no llegó a ejecutar el inicializador porque `imagePullPolicy: Never` y la imagen `store-api:phase4` aún no estaba importada (`ErrImageNeverPull`). Tras construir e importar la imagen, se recreó únicamente el Job fallido y la reconciliación terminó correctamente.
