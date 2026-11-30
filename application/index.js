@@ -225,7 +225,7 @@ const start = async () => {
                   "SELECT id, sku, name, description, price FROM products ORDER BY price ASC, id ASC LIMIT 10",
                 );
                 try {
-                  const cachedResult = await redis.eval(
+                  await redis.eval(
                     refreshCatalogCacheScript,
                     3,
                     refreshLockKey,
