@@ -26,6 +26,19 @@ foreach ($line in Get-Content -LiteralPath $EnvironmentFile) {
 if (-not $values.ContainsKey("GRAFANA_ADMIN_PASSWORD") -or $values.GRAFANA_ADMIN_PASSWORD.Length -lt 16) {
     throw "Define GRAFANA_ADMIN_PASSWORD con al menos 16 caracteres en $EnvironmentFile"
 }
+if (-not $values.ContainsKey("GRAFANA_ALERT_WEBHOOK_URL") -or -not $values.ContainsKey("GRAFANA_ALERT_WEBHOOK_TOKEN")) {
+    throw "Define GRAFANA_ALERT_WEBHOOK_URL y GRAFANA_ALERT_WEBHOOK_TOKEN en $EnvironmentFile"
+}
+if ($values.GRAFANA_ALERT_WEBHOOK_TOKEN.Length -lt 16) {
+    throw "Define GRAFANA_ALERT_WEBHOOK_TOKEN con al menos 16 caracteres en $EnvironmentFile"
+}
+$webhookUri = $null
+if (-not [Uri]::TryCreate($values.GRAFANA_ALERT_WEBHOOK_URL, [UriKind]::Absolute, [ref]$webhookUri) -or $webhookUri.Scheme -ne "https") {
+    throw "GRAFANA_ALERT_WEBHOOK_URL debe ser una URL HTTPS absoluta"
+}
+if ($webhookUri.DnsSafeHost -eq "alerts.example.invalid" -or $values.GRAFANA_ALERT_WEBHOOK_TOKEN -eq "change-this-webhook-token") {
+    throw "Reemplaza los valores de ejemplo del webhook antes de provisionar las alertas"
+}
 
 $env:KUBECONFIG = (Resolve-Path -LiteralPath $Kubeconfig).Path
 $namespace = & kubectl create namespace observability --dry-run=client -o yaml
@@ -33,12 +46,36 @@ if ($LASTEXITCODE -ne 0) { throw "No se pudo generar el namespace observability"
 $namespace | & kubectl apply -f -
 if ($LASTEXITCODE -ne 0) { throw "No se pudo preparar el namespace observability" }
 
-$secret = & kubectl create secret generic grafana-credentials `
-    --namespace observability `
-    --from-literal=admin-password=$values.GRAFANA_ADMIN_PASSWORD `
-    --dry-run=client -o yaml
-if ($LASTEXITCODE -ne 0) { throw "No se pudo generar el secreto de Grafana" }
+$grafanaPasswordBase64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($values.GRAFANA_ADMIN_PASSWORD))
+$secret = @"
+apiVersion: v1
+kind: Secret
+metadata:
+  name: grafana-credentials
+  namespace: observability
+type: Opaque
+data:
+  admin-password: $grafanaPasswordBase64
+"@
 $secret | & kubectl apply -f -
 if ($LASTEXITCODE -ne 0) { throw "No se pudo aplicar el secreto de Grafana" }
 
 Write-Output "Secreto grafana-credentials aplicado en observability."
+
+$webhookUrlBase64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($values.GRAFANA_ALERT_WEBHOOK_URL))
+$webhookTokenBase64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($values.GRAFANA_ALERT_WEBHOOK_TOKEN))
+$webhookSecret = @"
+apiVersion: v1
+kind: Secret
+metadata:
+  name: grafana-alerting-webhook
+  namespace: observability
+type: Opaque
+data:
+  webhook-url: $webhookUrlBase64
+  webhook-token: $webhookTokenBase64
+"@
+$webhookSecret | & kubectl apply -f -
+if ($LASTEXITCODE -ne 0) { throw "No se pudo aplicar el secreto del webhook de alertas" }
+
+Write-Output "Secreto grafana-alerting-webhook aplicado en observability."

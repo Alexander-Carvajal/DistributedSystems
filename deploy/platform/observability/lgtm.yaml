@@ -37,6 +37,20 @@ spec:
                   name: grafana-credentials
                   key: admin-password
                   optional: true
+            - name: GRAFANA_ALERT_WEBHOOK_URL
+              valueFrom:
+                secretKeyRef:
+                  name: grafana-alerting-webhook
+                  key: webhook-url
+            - name: GRAFANA_ALERT_WEBHOOK_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: grafana-alerting-webhook
+                  key: webhook-token
+            - name: PROMETHEUS_EXTRA_ARGS
+              value: --storage.tsdb.retention.time=7d --storage.tsdb.retention.size=2GB
+            - name: LOKI_EXTRA_ARGS
+              value: -store.retention=168h -compactor.retention-enabled=true -compactor.delete-request-store=filesystem
           resources:
             requests:
               cpu: 250m
@@ -93,6 +107,12 @@ spec:
             - name: queue-alert-rules
               mountPath: /otel-lgtm/grafana/conf/provisioning/alerting/store-queue.yaml
               subPath: rules.yaml
+            - name: alert-notifications
+              mountPath: /otel-lgtm/grafana/conf/provisioning/alerting/store-webhook.yaml
+              subPath: store-webhook.yaml
+            - name: tempo-config
+              mountPath: /otel-lgtm/tempo-config.yaml
+              subPath: tempo-config.yaml
       volumes:
         - name: dashboard-provider
           configMap:
@@ -106,6 +126,12 @@ spec:
         - name: queue-alert-rules
           configMap:
             name: store-queue-alerts
+        - name: alert-notifications
+          configMap:
+            name: store-alert-notifications
+        - name: tempo-config
+          configMap:
+            name: otel-lgtm-tempo-config
   volumeClaimTemplates:
     - metadata:
         name: data

@@ -10,3 +10,12 @@ resources:
   - alerts.yaml
   - queue-alerts.yaml
   - network-policy.yaml
+configMapGenerator:
+  - name: store-alert-notifications
+    namespace: observability
+    files:
+      - alerting/store-webhook.yaml
+  - name: otel-lgtm-tempo-config
+    namespace: observability
+    files:
+      - tempo-config.yaml
