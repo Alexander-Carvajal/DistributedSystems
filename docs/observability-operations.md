@@ -34,6 +34,17 @@ Resultado esperado:
 
 En **Grafana → Explore → Prometheus**, consulta `up{job="observability/mariadb-galera"}`. Deben aparecer tres series con valor `1`. `up{job="observability/rabbitmq-queues"}` debe mostrar valor `1`. Las métricas de MariaDB usan el job `observability/mariadb-galera`.
 
+## Buscar y seguir trazas
+
+1. En Grafana abre **Explore** y elige **Tempo**. Ajusta el intervalo de tiempo al momento de la solicitud.
+2. Filtra por `service.name`: `store-web`, `store-api` o `store-worker`. Abre una traza reciente para ver su cascada y duración por span.
+3. Para generar una solicitud desde el navegador, abre la página del catálogo. La carga inicial crea spans de documento y `fetch`; las llamadas atraviesan Nginx y llegan al API. Las operaciones del API pueden añadir spans de MariaDB, MongoDB y Redis según la ruta y el resultado de caché.
+4. Para observar el salto asíncrono, usa **Clear Redis catalog cache** en la página. El API publica `catalog.changed` y el worker procesa el evento; busca los spans de publicación y consumo en el intervalo correspondiente.
+
+El navegador y Nginx propagan contexto W3C en las solicitudes HTTP. El API y el worker usan la instrumentación automática de Node.js para HTTP, clientes de base de datos y `amqplib` (RabbitMQ); el contexto de publicación/consumo se transporta en los metadatos del mensaje. Los spans se exportan por OTLP al gateway y luego a Tempo. El header sintético `X-Request-Trace` ya no se emite: consulta el identificador de traza de OpenTelemetry en Grafana.
+
+Esta ruta instrumentada corresponde al despliegue K3s. Docker Compose no inicia Collector ni backend de trazas, así que esa demo local no produce spans para Tempo.
+
 ## Alertas y respuesta
 
 | Alerta | Revisión inicial |

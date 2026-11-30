@@ -202,7 +202,6 @@ services:
       REDIS_SENTINELS: redis-sentinel1:26379,redis-sentinel2:26379,redis-sentinel3:26379
       REDIS_MASTER_NAME: store-cache
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
-      APPLICATION_NODE: app1
     restart: unless-stopped
     depends_on:
       catalog-init:
@@ -215,7 +214,6 @@ services:
     build: ./application
     environment:
       <<: *application-environment
-      APPLICATION_NODE: app2
     restart: unless-stopped
     depends_on:
       catalog-init:
@@ -228,7 +226,6 @@ services:
     build: ./application
     environment:
       <<: *application-environment
-      APPLICATION_NODE: app3
     restart: unless-stopped
     depends_on:
       catalog-init:

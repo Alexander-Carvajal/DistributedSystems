@@ -6,7 +6,7 @@ The lab in this folder already covers ab, Siege, JMeter and container-level Chao
 ## 1. Baseline and functional checks (before any fault)
 
 - Every layer is healthy: HAProxy backends all UP, `/api/health` returns OK, Galera `wsrep_cluster_size=3`, VIPs held by their masters.
-- Round-robin: the `X-Web-Node` and `X-Presentation-LB` headers rotate across web1-3.
+- Round-robin: confirm selected backend names rotate in the presentation HAProxy logs; the application no longer returns synthetic node headers.
 - Data consistency: a write on one Galera node is readable on the others; cache hits and misses behave correctly.
 
 ## 2. Performance tests

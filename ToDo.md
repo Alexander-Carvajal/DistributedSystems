@@ -46,17 +46,26 @@ improvements in order.
 - [x] Add Redis `SET NX EX` refresh locking so concurrent misses queue one MariaDB refresh.
 - [x] Keep cache clearing scoped to the catalog cache key and refresh lock; no Redis-wide flush is used.
 
-## 5. Add production observability
+## 5. Add production observability (K3s)
 
-- [ ] Instrument the presentation, API, and database calls with OpenTelemetry.
-- [ ] Collect logs, metrics, and traces centrally.
-- [ ] Add dashboards and alerts for latency, error rates, resource saturation,
-  database health, and cache hit rate.
-- [ ] Replace the custom trace headers and UI with distributed traces that
-  include timings and cross-service spans.
-- [ ] Review the current trace UI and service wiring in
-  [catalog.js](./web/catalog.js), [index.js](./application/index.js), and
-  [docker-compose.yml](./docker-compose.yml).
+- [x] Instrument browser, web proxy, API, database clients, and RabbitMQ worker
+  with OpenTelemetry.
+- [x] Collect pod logs, metrics, and traces centrally in the LGTM stack.
+- [x] Provision dashboards and alerts for latency, error rates, resource
+  saturation, database health, queue health, and cache hit rate.
+- [x] Replace the API's synthetic `X-Request-Trace` response header with
+  distributed traces and W3C context propagation.
+- [x] Document how to find and inspect traces in Grafana in
+  `docs/observability-operations.md`.
+- [ ] Confirm a browser-to-API-to-worker trace appears in Tempo during live
+  K3s verification; the browser-generated root span remains unverified.
+  A controlled request through `store-web` on 2026-11-29 produced linked spans
+  for `store-web`, `store-api`, the RabbitMQ producer, the `store-worker`
+  consumer, and its Redis delete operation under one trace ID. This confirms
+  proxy-to-worker propagation, but does not confirm browser instrumentation.
+
+  The telemetry path is the K3s deployment. Standalone Docker Compose remains a
+  lightweight functional demo and does not start a collector or tracing backend.
 
 ## 6. Tighten security and operations
 
@@ -76,4 +85,5 @@ improvements in order.
    equivalents.
 2. Add a database-aware MariaDB endpoint.
 3. Move stateless web and API replicas to a multi-node scheduler.
-4. Replace custom traces with distributed tracing.
+4. Keep distributed tracing enabled in the K3s deployment; use its Grafana/Tempo
+   stack to inspect traces. The standalone Compose demo has no telemetry backend.
