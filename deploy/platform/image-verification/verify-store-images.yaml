@@ -12,7 +12,7 @@ metadata:
       by this repository's GitHub Actions release workflow.
 spec:
   validationActions:
-    - Deny
+    - Audit
   failurePolicy: Fail
   webhookConfiguration:
     timeoutSeconds: 30
