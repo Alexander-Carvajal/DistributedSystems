@@ -257,3 +257,38 @@ Espera a que termine cada comando, en especial el apagado de Galera. No borres l
 - [Ensayar restauración aislada de MariaDB](scripts/restore-phase8-mariadb.ps1)
 - [Pendientes de arquitectura](ToDo.md)
 - [Diagrama JPG](docs/arquitectura-actual.jpg)
+
+
+## Cambios recientes y pruebas funcionales en K3s — 29 de noviembre de 2026
+
+### Cambios recientes integrados
+
+- **Observabilidad:** OpenTelemetry envía logs, métricas y trazas a LGTM/Tempo; Grafana provisiona tableros y reglas de alertas desde GitOps. El destino de alertas externas es un webhook HTTPS; su entrega real sigue pendiente de guardar la URL y el token en los secretos locales y probarlos.
+- **Seguridad:** la verificación de imágenes de Kyverno está en modo **Audit**. Las políticas reportan incumplimientos sin bloquear los Pods del laboratorio.
+- **Caché:** la API y el worker comparten una clave de catálogo con TTL de 60 segundos. Un lock distribuido de Redis evita consultas concurrentes en un cache miss; una generación y scripts Lua coordinan la escritura y la invalidación para impedir que se restaure un valor obsoleto.
+- **Recuperación:** el procedimiento y la política de respaldo/restauración están documentados en [el plan de recuperación de K3s](docs/phase-8-backup-restore.md). Las pruebas que requieren recursos adicionales, como una copia externa y restauración aislada, permanecen pendientes.
+- **Migraciones:** MariaDB y MongoDB tienen migraciones versionadas con historial y verificación de checksums. El Job `store-catalog-init-v4` terminó correctamente en K3s: aplicó la migración inicial de cada motor e inicializó los datos de muestra. Consulta [la guía de migraciones](docs/database-migrations.md).
+
+### Resultados funcionales recientes
+
+Estas comprobaciones se realizaron contra los Pods existentes del clúster `distributed-lab`. Las rutas se llamaron directamente en el API de K3s.
+
+| Prueba | Resultado observado | Estado |
+|---|---|---|
+| `GET /healthz` | HTTP 200, API viva | Correcto |
+| `GET /readyz` | HTTP 200, MariaDB y MongoDB listos | Correcto |
+| `GET /health` | HTTP 200; Redis disponible | Correcto |
+| Lectura de productos en MariaDB | 12 productos | Correcto |
+| `GET /products/ST-001/reviews` | HTTP 200; una reseña | Correcto |
+| Redis | `PING` devolvió `PONG` | Correcto |
+| `GET /products/cheapest` | Seis solicitudes capturadas respondieron HTTP 503: `Catalog refresh is pending; retry shortly` | Pendiente |
+| `POST /cache/clear` | La imagen activa devolvió HTTP 202 y encoló `catalog.changed`; las colas consultadas quedaron sin mensajes listos ni sin confirmar | Imagen desactualizada |
+| Job de migraciones | Aplicó las migraciones iniciales de MariaDB y MongoDB | Correcto |
+
+La prueba del catálogo no confirmó un cache hit. Al terminar, la clave y el lock de caché no existían, aunque Redis respondía y MariaDB contenía productos; no se determinó la causa exacta del 503. La imagen activa del API corresponde al commit `5ec67fd` y el worker usa `store-worker:phase3`. Por ello, la prueba no demuestra el comportamiento del código más reciente de `main`: por ejemplo, la imagen activa responde 202 a `POST /cache/clear`, mientras que la implementación actual en `main` aplica la invalidación y responde 200.
+
+Durante esta validación, la Kustomization de observabilidad seguía reconciliando y las Kustomizations del API y del worker reportaban esa dependencia como no lista. No se reconstruyeron ni reiniciaron Pods: la última medición disponible de RAM libre fue 0.63 GiB, por debajo del umbral de 2.5 GiB definido para un rebuild seguro.
+
+No hay scripts `test` en los paquetes de API y worker; estos resultados son smoke tests manuales. No se probaron la escritura de reseñas para evitar dejar datos durables, la entrega real del webhook por falta de credenciales configuradas, ni pruebas de carga o caos en esta ejecución.
+
+El reporte completo y los pasos de revalidación están en [docs/functional-smoke-tests.md](docs/functional-smoke-tests.md).
