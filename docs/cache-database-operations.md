@@ -50,3 +50,8 @@ El ConfigMap y los Deployment consumen estas variables mediante `envFrom`; el pr
 5. Si Redis está caído, `/products/cheapest` debe consultar MariaDB sin persistir el resultado en Redis. No simules la caída del broker o la base de datos en el clúster del curso para esta prueba.
 
 Las comprobaciones funcionales de estos pasos requieren una imagen actualizada del API y worker en k3d. Mientras la laptop tenga menos de 2.5 GiB de RAM libre, pospón el rebuild y el rollout; el código y la configuración se pueden revisar sin reiniciar los Pods.
+
+
+## Resultados funcionales recientes
+
+La última ejecución y sus límites están documentados en [resultados de pruebas funcionales](functional-smoke-tests.md).
