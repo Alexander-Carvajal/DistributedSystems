@@ -8,7 +8,7 @@
   },
   "dependencies": {
     "@opentelemetry/api": "1.10.0",
-    "@opentelemetry/auto-instrumentations-node": "0.83.1",
+    "@opentelemetry/auto-instrumentations-node": "0.84.1",
     "amqplib": "2.4.1",
     "ioredis": "^6.1.0",
     "mongodb": "^7.9.1",
