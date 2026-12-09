@@ -7,7 +7,7 @@
     "start": "node worker.js"
   },
   "dependencies": {
-    "@opentelemetry/auto-instrumentations-node": "0.83.1",
+    "@opentelemetry/auto-instrumentations-node": "0.84.1",
     "amqplib": "2.4.1",
     "ioredis": "^6.0.0",
     "mongodb": "^7.9.1",
