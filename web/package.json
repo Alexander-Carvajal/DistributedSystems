@@ -8,7 +8,7 @@
   },
   "dependencies": {
     "@opentelemetry/api": "1.10.0",
-    "@opentelemetry/browser-instrumentation": "0.12.1",
+    "@opentelemetry/browser-instrumentation": "0.13.0",
     "@opentelemetry/browser-sdk": "0.9.1"
   },
   "devDependencies": {
